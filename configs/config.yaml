@@ -1,0 +1,147 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Radiogenomics Cross-Modal Transformer — Master Configuration
+# ─────────────────────────────────────────────────────────────────────────────
+
+project:
+  name: "radiogenomics_transformer"
+  seed: 42
+  device: "cuda"           # "cuda" | "cpu"
+
+# ── Data ──────────────────────────────────────────────────────────────────────
+data:
+  # Paths — update to your local copies
+  ct_features_path: "data/ct_semantic_clinical_features.csv"  # 70 features: 47 semantic (AIM XML) + 23 clinical, 130 patients
+  rnaseq_path:      "data/rnaseq_normalized.csv"               # log2(x+1) normalized, patients×genes
+  sample_id_col:    "Case ID"
+
+  # Preprocessing
+  radiomic_scaler:  "robust"        # "robust" | "standard" | "minmax"
+  rnaseq_scaler:    "standard"      # applied per-gene after HVG selection
+  n_hvg:            1000            # top N highly variable genes for output target (max 22126)
+  use_pca_output:   false           # if true, compress RNA-Seq with PCA first
+  pca_components:   64              # used only if use_pca_output: true
+
+  # Splits (stratified by histology if available)
+  train_frac: 0.70
+  val_frac:   0.15
+  test_frac:  0.15
+
+# ── Tokenizer ─────────────────────────────────────────────────────────────────
+tokenizer:
+  # Radiomic features are grouped into semantic token groups.
+  # Each group becomes one "position" in the encoder input sequence.
+  feature_groups:
+    # ── Clinical / genomic covariates ────────────────────────────────────────
+    - name: "clinical_demographics"
+      keywords: ["age", "gender", "smoking"]
+
+    - name: "clinical_pathology"
+      keywords: ["histology", "histo_grade", "t_stage", "n_stage",
+                 "lymphovascular", "pleural_invasion", "percent_gg"]
+
+    - name: "clinical_genomics"
+      keywords: ["egfr", "kras", "alk"]
+
+    # ── Nodule location and lobe ──────────────────────────────────────────────
+    - name: "nodule_location"
+      keywords: ["tumor_loc", "lobe", "axial", "periphery"]
+
+    # ── Nodule morphology (shape, margins, attenuation) ───────────────────────
+    - name: "nodule_morphology"
+      keywords: ["margin", "shape", "attenuation", "calcif", "round", "oval",
+                 "irregular", "lobulated", "spiculated", "smooth",
+                 "polygonal", "complex", "ggo", "solid", "part"]
+
+    # ── Associated CT findings (pleural, vascular, airways) ───────────────────
+    - name: "associated_findings"
+      keywords: ["pleural", "vessel", "bronch", "vascular", "airway",
+                 "septal", "centrilobular", "satellite", "contralateral",
+                 "convergence", "thickening", "retraction", "attachment"]
+
+    # ── Internal nodule features + emphysema/fibrosis ─────────────────────────
+    - name: "internal_emphysema"
+      keywords: ["necrosis", "cavitation", "reticulation", "air_broncho",
+                 "emphysema", "fibrosis", "scarring"]
+
+    # catch-all: any feature not matched above goes here
+    - name: "other_features"
+      keywords: []
+
+  embed_dim: 256   # projection dim per token group — must match model.d_model
+
+# ── Model ─────────────────────────────────────────────────────────────────────
+model:
+  d_model: 256             # upgraded from 128 — well within 6GB budget
+  nhead: 8                 # attention heads (must divide d_model)
+  num_encoder_layers: 4
+  num_decoder_layers: 4
+  dim_feedforward: 512
+  dropout: 0.15            # slightly higher to fight overfitting at larger capacity
+  activation: "gelu"
+  output_dim: 1000         # matches n_hvg
+
+  # Positional encoding
+  pos_encoding: "learned"  # "learned" | "sinusoidal"
+
+  # Gene decoder tokens: each gene (or gene group) is a learnable query token
+  n_gene_tokens: 1000      # matches output_dim; one token per target gene
+
+  # CT image encoder (3D CNN) — enabled via imaging.enabled above
+  use_image_encoder: true   # mirrors imaging.enabled
+  patch_size: 64            # must match imaging.patch_size
+
+# ── Training ──────────────────────────────────────────────────────────────────
+training:
+  epochs: 200
+  batch_size: 16            # GPU has headroom; doubles throughput
+  learning_rate: 5.0e-5    # slightly lower for larger model — avoids early divergence
+  weight_decay: 1.0e-4     # stronger regularization for larger capacity
+  warmup_steps: 300
+  gradient_clip: 1.0
+
+  loss:
+    mse_weight: 1.0
+    pearson_weight: 2.0    # high weight to prevent profile collapse
+    variance_weight: 0.5   # reverted — per-gene variance term hurt overall performance
+
+  optimizer: "adamw"
+  scheduler: "cosine"      # "cosine" | "plateau" | "none"
+
+  early_stopping:
+    patience: 30            # more patience — larger model takes longer to converge
+    monitor: "val_pearson"
+    mode: "max"
+
+  num_workers: 4            # parallel CPU data loading — set to 0 if you see multiprocessing errors
+  checkpoint_dir: "outputs/checkpoints"
+  log_dir: "outputs/logs"
+
+# ── Evaluation ────────────────────────────────────────────────────────────────
+evaluation:
+  metrics: ["mse", "mae", "pearson_per_gene", "pearson_per_sample",
+            "spearman_per_gene", "r2_per_gene"]
+  metagene_alignment: true      # project predictions to metagene space and score
+
+# ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
+imaging:
+  enabled: true              # CT patches are pre-extracted and ready
+
+  # Root folder of the TCIA DICOM download
+  dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
+
+  # Patch cache — pre-extracted patches saved as .npy files (one per patient).
+  # Run: python precompute_patches.py   to populate this folder before training.
+  # (Nodule coordinates are in data/aim_nodule_coords.csv — no AIM XMLs needed)
+  patch_cache_dir: "data/ct_patches"   # created automatically during precompute
+
+  patch_size: 64             # cubic patch side length in voxels — change and re-run precompute_patches.py to update
+  hu_window_centre: -600     # lung window centre (HU)
+  hu_window_width:  1500     # lung window width  (HU)
+
+# ── Attention Analysis ────────────────────────────────────────────────────────
+attention:
+  save_maps: true
+  output_dir: "outputs/attention_maps"
+  aggregate_heads: "mean"       # "mean" | "max" | "all"
+  top_k_radiomic: 10            # top-K radiomic tokens per gene for reporting
+  top_k_genes: 50               # top-K genes per radiomic token for reporting

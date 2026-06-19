@@ -1,0 +1,28 @@
+# Install in two steps on Windows:
+#   pip install numpy scipy      (first)
+#   pip install -r requirements.txt
+
+numpy>=1.24.0
+scipy>=1.11.0
+pandas>=2.0.0
+scikit-learn>=1.3.0
+matplotlib>=3.7.0
+seaborn>=0.13.0
+PyYAML>=6.0
+tqdm>=4.65.0
+einops>=0.7.0
+tensorboard>=2.14.0
+joblib>=1.3.0
+torch>=2.2.0
+torchvision>=0.17.0
+
+# Optional — only needed if you run PyRadiomics on raw CT DICOMs later.
+# Requires numpy already installed. Comment out if not needed yet.
+# pyradiomics>=3.0.1
+# SimpleITK>=2.3.0
+# GEOparse>=2.0.3
+# h5py>=3.9.0
+
+# Required for CT imaging pipeline (python precompute_patches.py)
+# Uncomment when ready to use imaging data:
+# pydicom>=2.4.0
