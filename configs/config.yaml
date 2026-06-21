@@ -88,7 +88,7 @@ model:
 
   # CT image encoder (3D CNN) — enabled via imaging.enabled above
   use_image_encoder: true   # mirrors imaging.enabled
-  patch_size: 64            # must match imaging.patch_size
+  patch_size: 32            # must match imaging.patch_size
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
@@ -134,7 +134,7 @@ imaging:
   # (Nodule coordinates are in data/aim_nodule_coords.csv — no AIM XMLs needed)
   patch_cache_dir: "data/ct_patches"   # created automatically during precompute
 
-  patch_size: 64             # cubic patch side length in voxels — change and re-run precompute_patches.py to update
+  patch_size: 32             # cubic patch side length in voxels — change and re-run precompute_patches.py to update
   hu_window_centre: -600     # lung window centre (HU)
   hu_window_width:  1500     # lung window width  (HU)
 

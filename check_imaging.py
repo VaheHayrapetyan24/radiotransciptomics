@@ -98,8 +98,9 @@ def main():
     if npy_files:
         sample_path = npy_files[0]
         arr = np.load(sample_path)
-        ok = check(arr.shape == (1, 32, 32, 32),
-                   f"Sample patch shape = {arr.shape}  (expected (1, 32, 32, 32))")
+        patch_size = icfg.get("patch_size", 32)
+        ok = check(arr.shape == (1, patch_size, patch_size, patch_size),
+                   f"Sample patch shape = {arr.shape}  (expected (1, {patch_size}, {patch_size}, {patch_size}))")
         all_ok = all_ok and ok
         ok = check(arr.dtype == np.float32,
                    f"Sample patch dtype = {arr.dtype}  (expected float32)")
