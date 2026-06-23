@@ -1,19 +1,23 @@
 """
 image_encoder.py
 ─────────────────────────────────────────────────────────────────────────────
-Lightweight 3D CNN encoder that converts a CT nodule patch into a single
-d_model-dimensional token for the Transformer encoder.
+Lightweight 3D CNN encoder that converts a 2-channel CT tumor patch into a
+single d_model-dimensional token for the Transformer encoder.
 
-Designed for RTX 3060 (6 GB VRAM) with patch_size=32 and batch_size=8:
+  Input:  (B, 2, D, H, W)  — 2-channel patch, values in [0, 1]
+            channel 0: HU-windowed CT crop resized to patch_size³
+            channel 1: binary segmentation mask (tumor = 1, background = 0)
+                       or all-ones if no mask was available for this patient
+  Output: (B, d_model)     — image token, same dim as other encoder tokens
 
-  Input:  (B, 1, 32, 32, 32)  — single-channel CT patch, values in [0, 1]
-  Output: (B, d_model)         — image token, same dim as other encoder tokens
+Architecture (3D ResNet-style):
+  Conv3D(2→16) → BN → ReLU → MaxPool
+  ResBlock(16→32, stride 2)
+  ResBlock(32→64, stride 2)
+  AdaptiveAvgPool3D(1) → Flatten → Dropout → Linear(64, d_model)
 
-Architecture (3D ResNet-style, 3 blocks):
-  Conv3D(1→16) → BN → ReLU → MaxPool
-  ResBlock(16→32)  → stride 2
-  ResBlock(32→64)  → stride 2
-  AdaptiveAvgPool → Flatten → Linear(64, d_model)
+The only change from the 1-channel version: in_channels 1 → 2.
+All downstream shapes are identical.
 
 Parameter count: ~180K — very small, won't dominate GPU memory.
 
@@ -65,25 +69,25 @@ class ResBlock3D(nn.Module):
 
 class CTImageEncoder(nn.Module):
     """
-    Lightweight 3D CNN encoder for CT nodule patches.
+    Lightweight 3D CNN encoder for 2-channel CT + mask tumor patches.
 
     Parameters
     ----------
-    in_channels : int   — always 1 for CT (grayscale)
+    in_channels : int   — 2 (channel 0 = CT, channel 1 = mask)
     d_model     : int   — output token dimension (must match Transformer d_model)
-    patch_size  : int   — cubic patch side length (default 32)
+    patch_size  : int   — cubic patch side length (default 64)
     dropout     : float — dropout before the final projection
 
     Forward:
-        x : (B, 1, D, H, W) float32 tensor, values in [0, 1]
+        x : (B, 2, D, H, W) float32 tensor
         → (B, d_model) image token
     """
 
     def __init__(
         self,
-        in_channels: int   = 1,
+        in_channels: int   = 2,
         d_model:     int   = 128,
-        patch_size:  int   = 32,
+        patch_size:  int   = 64,
         dropout:     float = 0.1,
     ):
         super().__init__()
@@ -122,7 +126,7 @@ class CTImageEncoder(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
-        x : (B, 1, D, H, W)
+        x : (B, 2, D, H, W)  — channel 0 = CT, channel 1 = mask
         returns : (B, d_model)
         """
         x = self.stem(x)    # (B, 16, D/2, H/2, W/2)
@@ -140,8 +144,10 @@ class CTImageEncoder(nn.Module):
 
 if __name__ == "__main__":
     # Quick sanity check
-    enc   = CTImageEncoder(d_model=128, patch_size=32)
-    dummy = torch.randn(4, 1, 32, 32, 32)
+    enc   = CTImageEncoder(in_channels=2, d_model=256, patch_size=64)
+    dummy = torch.zeros(4, 2, 64, 64, 64)
+    dummy[:, 0] = torch.rand(4, 64, 64, 64)   # CT channel
+    dummy[:, 1] = (torch.rand(4, 64, 64, 64) > 0.8).float()  # sparse mask
     out   = enc(dummy)
     print(f"Input:  {dummy.shape}")
     print(f"Output: {out.shape}")

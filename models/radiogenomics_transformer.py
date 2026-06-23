@@ -216,7 +216,7 @@ class RadiogenomicsTransformer(nn.Module):
         self.use_image_encoder = use_image_encoder
         if use_image_encoder:
             self.image_encoder = CTImageEncoder(
-                in_channels=1,
+                in_channels=2,   # ch0 = HU-windowed CT, ch1 = binary mask
                 d_model=d_model,
                 patch_size=patch_size,
                 dropout=dropout,
@@ -286,7 +286,9 @@ class RadiogenomicsTransformer(nn.Module):
         Parameters
         ----------
         ct_features     : (B, F_ct) — scaled radiomic feature vector
-        ct_patch        : (B, 1, D, H, W) — CT nodule patch (optional, float32 [0,1])
+        ct_patch        : (B, 2, D, H, W) — 2-channel patch (optional, float32)
+                          channel 0 = HU-windowed CT crop  [0, 1]
+                          channel 1 = binary mask {0, 1}   (or all-ones if no mask)
         return_attention: if True, attach cross-attention maps to output
 
         Returns

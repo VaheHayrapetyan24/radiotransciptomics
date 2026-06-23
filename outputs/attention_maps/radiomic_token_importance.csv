@@ -1,0 +1,10 @@
+radiomic_token,mean_attention
+associated_findings,0.11449545
+internal_emphysema,0.11374252
+nodule_location,0.112968236
+other_features,0.11149069
+clinical_pathology,0.11107535
+nodule_morphology,0.11048006
+ct_image,0.1088583
+clinical_demographics,0.10884969
+clinical_genomics,0.108039536
