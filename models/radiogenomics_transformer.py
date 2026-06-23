@@ -22,11 +22,11 @@ Architecture overview
   │  Transformer Decoder (M layers, nhead)                                  │
   │  ┌──────────────────────────────────────────────────────────────────┐   │
   │  │ Gene Query Tokens (G, d_model) — learnable, one per target gene  │   │
-  │  │ Self-attention across gene tokens                                │   │
+  │  │ Self-attention across gene tokens                                 │   │
   │  │ Cross-attention to radiomic memory  ← interpretable alignment    │   │
-  │  │ FFN                                                              │   │
+  │  │ FFN                                                               │   │
   │  └──────────────────────────────────────────────────────────────────┘   │
-  └──────┬──────────────────────────────────────────────────────────────────┘
+  └──────┬───────────────────────────────────────────────────────────────────┘
          │ (B, G, d_model)
   ┌──────▼──────────────┐
   │  Output Head        │   Linear → scalar expression value per gene
