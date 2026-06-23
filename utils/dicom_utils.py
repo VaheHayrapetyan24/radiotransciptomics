@@ -422,14 +422,15 @@ def extract_tumor_patch(
     print(f"{pid in MISSING_CT_MAP}")
     # ── Find CT series ────────────────────────────────────────────────────────
 
-    if series_uid is None:
-        override_dir = patient_dir / MISSING_CT_MAP[pid]
-        if override_dir.exists() and override_dir.is_dir():
-            series_dir = override_dir
-            print(f"  CT series  : {series_dir.name}  (override from missing_ct_map)")
-        else:
-            print(f"  [WARN] missing_ct_map override path not found: {override_dir}")
-            return None
+    override_dir = patient_dir / MISSING_CT_MAP[pid]
+    if override_dir.exists() and override_dir.is_dir():
+        # override_dir = patient_dir / MISSING_CT_MAP[pid]
+        # if override_dir.exists() and override_dir.is_dir():
+        series_dir = override_dir
+        print(f"  CT series  : {series_dir.name}  (override from missing_ct_map)")
+    elif series_uid is None:
+        print(f"  [WARN] missing_ct_map override path not found: {override_dir}")
+        return None
     else:
         series_dir = _find_series_dir_for_patient(patient_dir, series_uid)
 
