@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 44
+  seed: 42
   device: "cuda"           # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
