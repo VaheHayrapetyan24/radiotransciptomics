@@ -24,6 +24,7 @@ import logging
 import random
 import sys
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -167,6 +168,12 @@ def main():
         f"{meta['n_genes']} target genes"
     )
 
+    # ── Output directory ─────────────────────────────────────────────────────
+    ts_int = int(time.time())
+    
+    output_dir = Path(cfg["training"].get("output_dir", "outputs")) / f"run_{ts_int}"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     # ── Optional CT patch map ─────────────────────────────────────────────
     icfg = cfg.get("imaging", {})
     patch_map = None
@@ -220,12 +227,13 @@ def main():
             cfg=cfg,
             device=device,
             gene_names=meta["gene_names"],
+            output_dir=output_dir,
         )
         results = trainer.train()
         logger.info(f"Training complete: {results}")
 
         # Load best checkpoint for evaluation
-        ckpt_path = Path(cfg["training"]["checkpoint_dir"]) / "best_model.pt"
+        ckpt_path = output_dir / Path(cfg["training"]["checkpoint_dir"]) / "best_model.pt"
     else:
         ckpt_path = Path(args.ckpt) if args.ckpt else None
 
@@ -264,8 +272,6 @@ def main():
     print_metrics_summary(test_metrics, split="test")
 
     # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
-    output_dir = Path(cfg["training"].get("output_dir", "outputs"))
-    output_dir.mkdir(parents=True, exist_ok=True)
     per_gene_csv = output_dir / "per_gene_metrics.csv"
 
     gene_names = meta["gene_names"]  # list of G gene names
@@ -303,7 +309,7 @@ def main():
             test_loader=test_loader,
             gene_names=meta["gene_names"],
             token_names=token_names,
-            output_dir=acfg.get("output_dir", "outputs/attention_maps"),
+            output_dir=output_dir / "attention_maps",
             device=device,
             top_k_radiomic=acfg.get("top_k_radiomic", 10),
             top_k_genes=acfg.get("top_k_genes", 50),

@@ -113,8 +113,8 @@ training:
     mode: "max"
 
   num_workers: 4            # parallel CPU data loading — set to 0 if you see multiprocessing errors
-  checkpoint_dir: "outputs/checkpoints"
-  log_dir: "outputs/logs"
+  checkpoint_dir: "checkpoints"
+  log_dir: "logs"
 
 # ── Evaluation ────────────────────────────────────────────────────────────────
 evaluation:
@@ -141,7 +141,7 @@ imaging:
 # ── Attention Analysis ────────────────────────────────────────────────────────
 attention:
   save_maps: true
-  output_dir: "outputs/attention_maps"
+  output_dir: "attention_maps"
   aggregate_heads: "mean"       # "mean" | "max" | "all"
   top_k_radiomic: 10            # top-K radiomic tokens per gene for reporting
   top_k_genes: 50               # top-K genes per radiomic token for reporting

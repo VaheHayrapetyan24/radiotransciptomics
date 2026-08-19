@@ -118,6 +118,7 @@ class Trainer:
         cfg: Dict,
         device: str = "cuda",
         gene_names: Optional[List[str]] = None,
+        output_dir: Optional[Path] = None,
     ):
         self.model        = model.to(device)
         self.train_loader = train_loader
@@ -158,9 +159,9 @@ class Trainer:
         self.monitor = es_cfg.get("monitor", "val_pearson")
 
         # ── Paths ─────────────────────────────────────────────────────────────
-        self.checkpoint_dir = Path(cfg["training"]["checkpoint_dir"])
+        self.checkpoint_dir = output_dir / Path(cfg["training"]["checkpoint_dir"])
         self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
-        self.log_dir = Path(cfg["training"].get("log_dir", "outputs/logs"))
+        self.log_dir = output_dir / Path(cfg["training"].get("log_dir", "outputs/logs"))
         self.log_dir.mkdir(parents=True, exist_ok=True)
 
         self.writer = SummaryWriter(log_dir=str(self.log_dir))
