@@ -478,13 +478,22 @@ def collate_with_patches(batch):
                 "sample_id": sample_ids}
 
 
+def seed_worker(worker_id):
+    worker_seed = torch.initial_seed() % 2**32
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
 def build_dataloaders(
     train_ds:    RadiogenomicsDataset,
     val_ds:      RadiogenomicsDataset,
     test_ds:     RadiogenomicsDataset,
     batch_size:  int = 16,
     num_workers: int = 0,
+    seed:        int = 42,
 ) -> Tuple[DataLoader, DataLoader, DataLoader]:
+    g = torch.Generator()
+    g.manual_seed(seed)
+    
     # pin_memory speeds up CPU→GPU transfers but only works when CUDA is available.
     # Setting it True on a CPU-only machine causes a harmless but noisy warning.
     pin = torch.cuda.is_available()
@@ -494,13 +503,13 @@ def build_dataloaders(
     train_loader = DataLoader(
         train_ds, batch_size=batch_size, shuffle=True,
         num_workers=num_workers, pin_memory=pin, drop_last=False,
-        collate_fn=collate_fn)
+        collate_fn=collate_fn, worker_init_fn=seed_worker, generator=g)
     val_loader   = DataLoader(
         val_ds,   batch_size=batch_size, shuffle=False,
         num_workers=num_workers, pin_memory=pin,
-        collate_fn=collate_fn)
+        collate_fn=collate_fn, worker_init_fn=seed_worker, generator=g)
     test_loader  = DataLoader(
         test_ds,  batch_size=batch_size, shuffle=False,
         num_workers=num_workers, pin_memory=pin,
-        collate_fn=collate_fn)
+        collate_fn=collate_fn, worker_init_fn=seed_worker, generator=g)
     return train_loader, val_loader, test_loader

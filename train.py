@@ -26,6 +26,7 @@ import sys
 import os
 import time
 from pathlib import Path
+import warnings
 
 import numpy as np
 import torch
@@ -46,6 +47,7 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger("train")
+warnings.filterwarnings("ignore", category=UserWarning, message=".*does not have a deterministic implementation.*")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -60,6 +62,8 @@ def set_seed(seed: int):
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark     = False
 
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    torch.use_deterministic_algorithms(True, warn_only=True)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Config loading
@@ -211,6 +215,7 @@ def main():
         train_ds, val_ds, test_ds,
         batch_size  = cfg["training"]["batch_size"],
         num_workers = cfg["training"].get("num_workers", 4),
+        seed        = seed
     )
 
     # ── Model ─────────────────────────────────────────────────────────────────
