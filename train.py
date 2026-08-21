@@ -21,12 +21,12 @@ The script:
 
 import argparse
 import logging
+import os
 import random
 import sys
-import os
 import time
-from pathlib import Path
 import warnings
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -35,11 +35,11 @@ import yaml
 # ── Add project root to path ──────────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).parent))
 
-from utils.data_utils import load_and_preprocess, build_dataloaders
+from models.radiogenomics_transformer import RadiogenomicsTransformer
+from utils.attention_analysis import run_attention_analysis
+from utils.data_utils import build_dataloaders, load_and_preprocess
 from utils.metrics import compute_metrics, get_metrics_summary
 from utils.trainer import Trainer
-from utils.attention_analysis import run_attention_analysis
-from models.radiogenomics_transformer import RadiogenomicsTransformer
 
 logging.basicConfig(
     level=logging.INFO,
@@ -47,12 +47,17 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger("train")
-warnings.filterwarnings("ignore", category=UserWarning, message=".*does not have a deterministic implementation.*")
+warnings.filterwarnings(
+    "ignore",
+    category=UserWarning,
+    message=".*does not have a deterministic implementation.*",
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Reproducibility
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def set_seed(seed: int):
     random.seed(seed)
@@ -60,14 +65,16 @@ def set_seed(seed: int):
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark     = False
+    torch.backends.cudnn.benchmark = False
 
     os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
     torch.use_deterministic_algorithms(True, warn_only=True)
 
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Config loading
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def load_config(path: str) -> dict:
     with open(path, "r") as f:
@@ -79,7 +86,10 @@ def load_config(path: str) -> dict:
 # Model builder
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_model(cfg: dict, feature_names: list, n_genes: int) -> RadiogenomicsTransformer:
+
+def build_model(
+    cfg: dict, feature_names: list, n_genes: int
+) -> RadiogenomicsTransformer:
     mcfg = cfg["model"]
     tcfg = cfg["tokenizer"]
     icfg = cfg.get("imaging", {})
@@ -106,15 +116,21 @@ def build_model(cfg: dict, feature_names: list, n_genes: int) -> RadiogenomicsTr
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def main():
     parser = argparse.ArgumentParser(description="Train RadiogenomicsTransformer")
-    parser.add_argument("--config",    type=str, default="configs/config.yaml")
-    parser.add_argument("--device",    type=str, default=None,
-                        help="Override device (cuda/cpu)")
-    parser.add_argument("--eval_only", action="store_true",
-                        help="Skip training, run evaluation + attention analysis only")
-    parser.add_argument("--ckpt",      type=str, default=None,
-                        help="Checkpoint path for eval_only mode")
+    parser.add_argument("--config", type=str, default="configs/config.yaml")
+    parser.add_argument(
+        "--device", type=str, default=None, help="Override device (cuda/cpu)"
+    )
+    parser.add_argument(
+        "--eval_only",
+        action="store_true",
+        help="Skip training, run evaluation + attention analysis only",
+    )
+    parser.add_argument(
+        "--ckpt", type=str, default=None, help="Checkpoint path for eval_only mode"
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -136,13 +152,21 @@ def main():
     _img_en = icfg_check.get("enabled", False)
     _use_enc = mcfg_check.get("use_image_encoder", False)
     if _img_en and _use_enc:
-        logger.info("Pipeline mode : TABULAR + CT IMAGE (imaging.enabled=true, use_image_encoder=true)")
+        logger.info(
+            "Pipeline mode : TABULAR + CT IMAGE (imaging.enabled=true, use_image_encoder=true)"
+        )
     elif _img_en and not _use_enc:
-        logger.warning("Pipeline mode : imaging.enabled=true BUT use_image_encoder=false — patches loaded but NOT fed to model")
+        logger.warning(
+            "Pipeline mode : imaging.enabled=true BUT use_image_encoder=false — patches loaded but NOT fed to model"
+        )
     elif not _img_en and _use_enc:
-        logger.warning("Pipeline mode : use_image_encoder=true BUT imaging.enabled=false — image encoder built but will receive no patches")
+        logger.warning(
+            "Pipeline mode : use_image_encoder=true BUT imaging.enabled=false — image encoder built but will receive no patches"
+        )
     else:
-        logger.info("Pipeline mode : TABULAR ONLY (imaging.enabled=false, use_image_encoder=false)")
+        logger.info(
+            "Pipeline mode : TABULAR ONLY (imaging.enabled=false, use_image_encoder=false)"
+        )
 
     # ── Data ──────────────────────────────────────────────────────────────────
     dcfg = cfg["data"]
@@ -152,18 +176,18 @@ def main():
     os.chdir(Path(__file__).parent)
 
     train_ds, val_ds, test_ds, meta = load_and_preprocess(
-        ct_features_path  = dcfg["ct_features_path"],
-        rnaseq_path       = dcfg["rnaseq_path"],
-        sample_id_col     = dcfg.get("sample_id_col", "sample_id"),
-        radiomic_scaler   = dcfg.get("radiomic_scaler", "robust"),
-        rnaseq_scaler     = dcfg.get("rnaseq_scaler", "standard"),
-        n_hvg             = dcfg.get("n_hvg", 2000),
-        use_pca_output    = dcfg.get("use_pca_output", False),
-        pca_components    = dcfg.get("pca_components", 128),
-        train_frac        = dcfg.get("train_frac", 0.70),
-        val_frac          = dcfg.get("val_frac", 0.15),
-        test_frac         = dcfg.get("test_frac", 0.15),
-        seed              = seed,
+        ct_features_path=dcfg["ct_features_path"],
+        rnaseq_path=dcfg["rnaseq_path"],
+        sample_id_col=dcfg.get("sample_id_col", "sample_id"),
+        radiomic_scaler=dcfg.get("radiomic_scaler", "robust"),
+        rnaseq_scaler=dcfg.get("rnaseq_scaler", "standard"),
+        n_hvg=dcfg.get("n_hvg", 2000),
+        use_pca_output=dcfg.get("use_pca_output", False),
+        pca_components=dcfg.get("pca_components", 128),
+        train_frac=dcfg.get("train_frac", 0.70),
+        val_frac=dcfg.get("val_frac", 0.15),
+        test_frac=dcfg.get("test_frac", 0.15),
+        seed=seed,
     )
 
     logger.info(
@@ -174,7 +198,7 @@ def main():
 
     # ── Output directory ─────────────────────────────────────────────────────
     ts_int = int(time.time())
-    
+
     output_dir = Path(cfg["training"].get("output_dir", "outputs")) / f"run_{ts_int}"
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -183,12 +207,15 @@ def main():
     patch_map = None
     if icfg.get("enabled", False):
         patch_cache = icfg.get("patch_cache_dir", "data/ct_patches")
-        from pathlib import Path as _Path
         import glob as _glob
+        from pathlib import Path as _Path
+
         npy_files = _glob.glob(str(_Path(patch_cache) / "R01-*.npy"))
         if npy_files:
             patch_map = {_Path(f).stem: f for f in npy_files}
-            logger.info(f"CT patch map loaded: {len(patch_map)} patches from {patch_cache}")
+            logger.info(
+                f"CT patch map loaded: {len(patch_map)} patches from {patch_cache}"
+            )
         else:
             logger.warning(
                 f"imaging.enabled=true but no .npy patches found in {patch_cache}.\n"
@@ -203,19 +230,23 @@ def main():
         # ── Patch coverage report ─────────────────────────────────────────
         for split_name, ds in [("train", train_ds), ("val", val_ds), ("test", test_ds)]:
             covered = sum(1 for sid in ds.sample_ids if sid in patch_map)
-            total   = len(ds.sample_ids)
+            total = len(ds.sample_ids)
             logger.info(
                 f"CT patch coverage [{split_name:5s}]: {covered}/{total} patients "
-                f"({100*covered/total:.0f}%) will receive image token"
+                f"({100 * covered / total:.0f}%) will receive image token"
             )
     else:
-        logger.info("CT patch coverage: no patches loaded — image encoder will receive zero tensors only")
+        logger.info(
+            "CT patch coverage: no patches loaded — image encoder will receive zero tensors only"
+        )
 
     train_loader, val_loader, test_loader = build_dataloaders(
-        train_ds, val_ds, test_ds,
-        batch_size  = cfg["training"]["batch_size"],
-        num_workers = cfg["training"].get("num_workers", 4),
-        seed        = seed
+        train_ds,
+        val_ds,
+        test_ds,
+        batch_size=cfg["training"]["batch_size"],
+        num_workers=cfg["training"].get("num_workers", 4),
+        seed=seed,
     )
 
     # ── Model ─────────────────────────────────────────────────────────────────
@@ -238,7 +269,9 @@ def main():
         logger.info(f"Training complete: {results}")
 
         # Load best checkpoint for evaluation
-        ckpt_path = output_dir / Path(cfg["training"]["checkpoint_dir"]) / "best_model.pt"
+        ckpt_path = (
+            output_dir / Path(cfg["training"]["checkpoint_dir"]) / "best_model.pt"
+        )
     else:
         ckpt_path = Path(args.ckpt) if args.ckpt else None
 
@@ -246,8 +279,10 @@ def main():
     if ckpt_path and ckpt_path.exists():
         ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)  # noqa: S614
         model.load_state_dict(ckpt["model_state"])
-        logger.info(f"Loaded checkpoint from epoch {ckpt.get('epoch', '?')} "
-                    f"(val_pearson={ckpt.get('val_pearson', '?'):.4f})")
+        logger.info(
+            f"Loaded checkpoint from epoch {ckpt.get('epoch', '?')} "
+            f"(val_pearson={ckpt.get('val_pearson', '?'):.4f})"
+        )
     else:
         logger.warning("No checkpoint found — evaluating with current (final) weights")
 
@@ -256,13 +291,13 @@ def main():
 
     # ── Test evaluation ───────────────────────────────────────────────────────
     logger.info("Evaluating on test set...")
-    all_preds   = []
+    all_preds = []
     all_targets = []
     with torch.no_grad():
         for batch in test_loader:
-            ct      = batch["ct_features"].to(device)
-            rna     = batch["rnaseq"]
-            patch   = batch.get("ct_patch")
+            ct = batch["ct_features"].to(device)
+            rna = batch["rnaseq"]
+            patch = batch.get("ct_patch")
             if patch is not None:
                 patch = patch.to(device)
             out = model(ct, ct_patch=patch)
@@ -271,8 +306,39 @@ def main():
 
     import numpy as np
     import pandas as pd
-    preds_np   = np.vstack(all_preds)
+
+    preds_np = np.vstack(all_preds)
     targets_np = np.vstack(all_targets)
+
+    preds_df = pd.DataFrame(
+        [
+            [test_ds.sample_ids[i]]
+            + [
+                x
+                for j in range(preds_np.shape[1])
+                for x in (preds_np[i, j], targets_np[i, j])
+            ]
+            for i in range(len(test_ds))
+        ],
+        columns=(
+            ["sample_id"]
+            + (
+                [
+                    x
+                    for j in range(preds_np.shape[1])
+                    for x in (
+                        f"Pred {test_ds.gene_names[j]}",
+                        f"Target {test_ds.gene_names[j]}",
+                    )
+                ]
+            )
+        ),
+    )
+
+    with open(output_dir / "test_predictions.csv", "w") as f:
+        preds_df.to_csv(f, index=False, float_format="%.6f")
+        f.close()
+
     test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
     test_metrics_summary = get_metrics_summary(test_metrics, split="test")
     logger.info(test_metrics_summary)
@@ -286,27 +352,37 @@ def main():
     per_gene_csv = output_dir / "per_gene_metrics.csv"
 
     gene_names = meta["gene_names"]  # list of G gene names
-    per_gene_df = pd.DataFrame({
-        "gene":             gene_names,
-        "pearson_r":        test_metrics["per_gene_pearson"],
-        "spearman_r":       test_metrics["per_gene_spearman"],
-        "r2":               test_metrics["per_gene_r2"],
-    })
+    per_gene_df = pd.DataFrame(
+        {
+            "gene": gene_names,
+            "pearson_r": test_metrics["per_gene_pearson"],
+            "spearman_r": test_metrics["per_gene_spearman"],
+            "r2": test_metrics["per_gene_r2"],
+        }
+    )
     # Sort by Pearson r descending so best-predicted genes are at the top
-    per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(drop=True)
+    per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(
+        drop=True
+    )
     per_gene_df.to_csv(str(per_gene_csv), index=False, float_format="%.6f")
     logger.info(f"Per-gene metrics saved → {per_gene_csv}  ({len(per_gene_df)} genes)")
 
     # Per-sample Pearson is indexed by patient, not gene — save separately
     per_sample_csv = output_dir / "per_sample_metrics.csv"
     sample_ids = list(test_ds.sample_ids)
-    per_sample_df = pd.DataFrame({
-        "sample_id":    sample_ids,
-        "pearson_r":    test_metrics["per_sample_pearson"],
-    })
-    per_sample_df = per_sample_df.sort_values("pearson_r", ascending=False).reset_index(drop=True)
+    per_sample_df = pd.DataFrame(
+        {
+            "sample_id": sample_ids,
+            "pearson_r": test_metrics["per_sample_pearson"],
+        }
+    )
+    per_sample_df = per_sample_df.sort_values("pearson_r", ascending=False).reset_index(
+        drop=True
+    )
     per_sample_df.to_csv(str(per_sample_csv), index=False, float_format="%.6f")
-    logger.info(f"Per-sample metrics saved → {per_sample_csv}  ({len(per_sample_df)} samples)")
+    logger.info(
+        f"Per-sample metrics saved → {per_sample_csv}  ({len(per_sample_df)} samples)"
+    )
 
     # ── Attention analysis ────────────────────────────────────────────────────
     acfg = cfg.get("attention", {})
