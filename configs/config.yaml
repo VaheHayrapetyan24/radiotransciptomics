@@ -100,9 +100,9 @@ training:
   gradient_clip: 1.0
 
   loss:
-    mse_weight: 1.0
+    mse_weight: 0.5
     pearson_weight: 2.0    # high weight to prevent profile collapse
-    variance_weight: 0.5   # reverted — per-gene variance term hurt overall performance
+    variance_weight: 0
 
   optimizer: "adamw"
   scheduler: "cosine"      # "cosine" | "plateau" | "none"

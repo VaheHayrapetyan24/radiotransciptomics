@@ -36,7 +36,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 
 from utils.data_utils import load_and_preprocess, build_dataloaders
-from utils.metrics import compute_metrics, print_metrics_summary
+from utils.metrics import compute_metrics, get_metrics_summary
 from utils.trainer import Trainer
 from utils.attention_analysis import run_attention_analysis
 from models.radiogenomics_transformer import RadiogenomicsTransformer
@@ -274,7 +274,13 @@ def main():
     preds_np   = np.vstack(all_preds)
     targets_np = np.vstack(all_targets)
     test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
-    print_metrics_summary(test_metrics, split="test")
+    test_metrics_summary = get_metrics_summary(test_metrics, split="test")
+    logger.info(test_metrics_summary)
+
+    test_metrics_path = output_dir / "test_metrics.txt"
+    with open(test_metrics_path, "w") as f:
+        f.write(test_metrics_summary)
+        f.close()
 
     # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
     per_gene_csv = output_dir / "per_gene_metrics.csv"

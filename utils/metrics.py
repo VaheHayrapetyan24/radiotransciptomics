@@ -142,22 +142,23 @@ def compute_metrics(
     return results
 
 
-def print_metrics_summary(metrics: Dict, split: str = "test") -> None:
-    print(f"\n{'─'*50}")
-    print(f"  Evaluation — {split.upper()} SET")
-    print(f"{'─'*50}")
-    print(f"  MSE                       : {metrics['mse']:.4f}")
-    print(f"  RMSE                      : {metrics['rmse']:.4f}")
-    print(f"  MAE                       : {metrics['mae']:.4f}")
-    print(f"  Mean per-gene Pearson r   : {metrics['mean_per_gene_pearson']:.4f}")
-    print(f"  Median per-gene Pearson r : {metrics['median_per_gene_pearson']:.4f}")
-    print(f"  Mean per-sample Pearson r : {metrics['mean_per_sample_pearson']:.4f}")
-    print(f"  Median per-sample Pearson : {metrics['median_per_sample_pearson']:.4f}")
-    print(f"  Mean per-gene Spearman r  : {metrics['mean_per_gene_spearman']:.4f}")
-    print(f"  Mean per-gene R²          : {metrics['mean_per_gene_r2']:.4f}")
-    print(f"  Genes with r > 0          : {metrics['frac_genes_r_pos']*100:.1f}%")
-    print(f"  Genes with r > 0.5        : {metrics['frac_genes_r_gt_05']*100:.1f}%")
+def get_metrics_summary(metrics: Dict, split: str = "test") -> str:
     collapsed = metrics.get('n_collapsed_genes', 0)
-    if collapsed > 0:
-        print(f"  [!] Collapsed genes (const pred): {collapsed} — model predicts flat output for these")
-    print(f"{'─'*50}\n")
+    return f"""
+{'─'*50}
+  Evaluation — {split.upper()} SET
+{'─'*50}
+    MSE                       : {metrics['mse']:.4f}
+    RMSE                      : {metrics['rmse']:.4f}
+    MAE                       : {metrics['mae']:.4f}
+    Mean per-gene Pearson r   : {metrics['mean_per_gene_pearson']:.4f}
+    Median per-gene Pearson r : {metrics['median_per_gene_pearson']:.4f}
+    Mean per-sample Pearson r : {metrics['mean_per_sample_pearson']:.4f}
+    Median per-sample Pearson : {metrics['median_per_sample_pearson']:.4f}
+    Mean per-gene Spearman r  : {metrics['mean_per_gene_spearman']:.4f}
+    Mean per-gene R²          : {metrics['mean_per_gene_r2']:.4f}
+    Genes with r > 0          : {metrics['frac_genes_r_pos']*100:.1f}%
+    Genes with r > 0.5        : {metrics['frac_genes_r_gt_05']*100:.1f}%
+    {f"  [!] Collapsed genes (const pred): {collapsed} — model predicts flat output for these" if collapsed > 0 else ""}
+{'─'*50}
+"""

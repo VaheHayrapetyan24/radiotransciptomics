@@ -30,7 +30,7 @@ from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
 from utils.losses import RadiogenomicsLoss
-from utils.metrics import compute_metrics, print_metrics_summary
+from utils.metrics import compute_metrics, get_metrics_summary
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,7 @@ class Trainer:
         self.criterion = RadiogenomicsLoss(
             mse_weight=loss_cfg.get("mse_weight", 1.0),
             pearson_weight=loss_cfg.get("pearson_weight", 0.5),
+            variance_weight=loss_cfg.get("variance_weight", 0.5)
         )
 
         # ── Optimizer ─────────────────────────────────────────────────────────
