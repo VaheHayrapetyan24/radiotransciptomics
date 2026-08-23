@@ -29,6 +29,7 @@ from tqdm import tqdm
 
 from utils.losses import RadiogenomicsLoss
 from utils.metrics import compute_metrics
+from utils.runner import run_epoch
 
 logger = logging.getLogger(__name__)
 
@@ -253,46 +254,55 @@ class Trainer:
 
     @torch.no_grad()
     def _val_epoch(self, epoch: int) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
-        self.model.eval()
-        total_loss = total_mse = total_pearson = 0.0
-        n_batches = len(self.val_loader)
 
-        all_preds = []
-        all_targets = []
+        epoch_results = run_epoch(
+            loader=self.val_loader,
+            model=self.model,
+            criterion=self.criterion,
+            device=self.device,
+        )
+        # self.model.eval()
+        # total_loss = total_mse = total_pearson = 0.0
+        # n_batches = len(self.val_loader)
 
-        for batch in self.val_loader:
-            ct = batch["ct_features"].to(self.device)
-            rna = batch["rnaseq"].to(self.device)
-            patch = batch.get("ct_patch")
-            if patch is not None:
-                patch = patch.to(self.device)
+        # all_preds = []
+        # all_targets = []
 
-            out = self.model(ct, ct_patch=patch)
-            loss_dict = self.criterion(out["predictions"], rna)
+        # for batch in self.val_loader:
+        #     ct = batch["ct_features"].to(self.device)
+        #     rna = batch["rnaseq"].to(self.device)
+        #     patch = batch.get("ct_patch")
+        #     if patch is not None:
+        #         patch = patch.to(self.device)
 
-            total_loss += loss_dict["loss"].item()
-            total_mse += loss_dict["mse_loss"].item()
-            total_pearson += loss_dict["pearson_loss"].item()
+        #     out = self.model(ct, ct_patch=patch)
+        #     loss_dict = self.criterion(out["predictions"], rna)
 
-            all_preds.append(out["predictions"].cpu().numpy())
-            all_targets.append(rna.cpu().numpy())
+        #     total_loss += loss_dict["loss"].item()
+        #     total_mse += loss_dict["mse_loss"].item()
+        #     total_pearson += loss_dict["pearson_loss"].item()
 
-        preds_np = np.vstack(all_preds)
-        targets_np = np.vstack(all_targets)
-        metrics = compute_metrics(preds_np, targets_np, self.gene_names)
+        #     all_preds.append(out["predictions"].cpu().numpy())
+        #     all_targets.append(rna.cpu().numpy())
+
+        # preds_np = np.vstack(all_preds)
+        # targets_np = np.vstack(all_targets)
+        metrics = compute_metrics(
+            epoch_results.preds_np, epoch_results.targets_np, self.gene_names
+        )
 
         return (
             {
-                "loss": total_loss / n_batches,
-                "mse_loss": total_mse / n_batches,
+                "loss": epoch_results.avg_loss,
+                "mse_loss": epoch_results.avg_mse,
                 "mean_per_gene_pearson": metrics["mean_per_gene_pearson"],
                 "median_per_gene_pearson": metrics["median_per_gene_pearson"],
                 "mean_per_sample_pearson": metrics["mean_per_sample_pearson"],
                 "mean_per_gene_r2": metrics["mean_per_gene_r2"],
                 "frac_genes_r_gt_05": metrics["frac_genes_r_gt_05"],
             },
-            preds_np,
-            targets_np,
+            epoch_results.preds_np,
+            epoch_results.targets_np,
         )
 
     # ── Main train loop ───────────────────────────────────────────────────────

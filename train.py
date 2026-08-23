@@ -29,8 +29,11 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 import yaml
+
+from utils.losses import RadiogenomicsLoss
 
 # ── Add project root to path ──────────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).parent))
@@ -40,6 +43,7 @@ from utils.attention_analysis import run_attention_analysis
 from utils.data_utils import build_dataloaders, load_and_preprocess
 from utils.metrics import compute_metrics, get_metrics_summary
 from utils.trainer import Trainer
+from utils.runner import run_epoch
 
 logging.basicConfig(
     level=logging.INFO,
@@ -111,6 +115,55 @@ def build_model(
     )
     return model
 
+
+
+def save_model_metrics(
+        output_dir: Path,
+        preds_np: np.ndarray,
+        targets_np: np.ndarray,
+        sample_ids: list[str],
+        meta: dict
+):
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
+
+    # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
+    per_gene_csv = output_dir / "per_gene_metrics.csv"
+
+    gene_names = meta["gene_names"]  # list of G gene names
+    per_gene_df = pd.DataFrame(
+        {
+            "gene": gene_names,
+            "pearson_r": test_metrics["per_gene_pearson"],
+            "spearman_r": test_metrics["per_gene_spearman"],
+            "r2": test_metrics["per_gene_r2"],
+        }
+    )
+    # Sort by Pearson r descending so best-predicted genes are at the top
+    per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(
+        drop=True
+    )
+    per_gene_df.to_csv(str(per_gene_csv), index=False, float_format="%.6f")
+    logger.info(f"Per-gene metrics saved → {per_gene_csv}  ({len(per_gene_df)} genes)")
+
+    # Per-sample Pearson is indexed by patient, not gene — save separately
+    per_sample_csv = output_dir / "per_sample_metrics.csv"
+    per_sample_df = pd.DataFrame(
+        {
+            "sample_id": sample_ids,
+            "pearson_r": test_metrics["per_sample_pearson"],
+        }
+    )
+    per_sample_df = per_sample_df.sort_values("pearson_r", ascending=False).reset_index(
+        drop=True
+    )
+    per_sample_df.to_csv(str(per_sample_csv), index=False, float_format="%.6f")
+    logger.info(
+        f"Per-sample metrics saved → {per_sample_csv}  ({len(per_sample_df)} samples)"
+    )
+
+    return per_gene_df, per_sample_df, test_metrics
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
@@ -254,6 +307,26 @@ def main():
     model = build_model(cfg, meta["radiomic_names"], meta["n_genes"])
     logger.info(f"Model: {model}")
 
+
+    # Run the test set on untrained model and save the results
+    # In order to get the threshold for Pearson Correlation per Gene
+
+    with torch.no_grad():
+        test_results = run_epoch(
+            loader=test_loader,
+            model=model.to(device),
+            criterion=RadiogenomicsLoss(),
+            device=device,
+        )
+
+        save_model_metrics(
+            output_dir=output_dir / "untrained_metrics",
+            preds_np=test_results.preds_np,
+            targets_np=test_results.targets_np,
+            sample_ids=test_ds.sample_ids,
+            meta=meta
+        )
+
     # ── Train ─────────────────────────────────────────────────────────────────
     if not args.eval_only:
         trainer = Trainer(
@@ -291,26 +364,21 @@ def main():
 
     # ── Test evaluation ───────────────────────────────────────────────────────
     logger.info("Evaluating on test set...")
-    all_preds = []
-    all_targets = []
+
+    test_results = None
+
     with torch.no_grad():
-        for batch in test_loader:
-            ct = batch["ct_features"].to(device)
-            rna = batch["rnaseq"]
-            patch = batch.get("ct_patch")
-            if patch is not None:
-                patch = patch.to(device)
-            out = model(ct, ct_patch=patch)
-            all_preds.append(out["predictions"].cpu().numpy())
-            all_targets.append(rna.numpy())
+        test_results = run_epoch(
+            loader=test_loader,
+            model=model,
+            criterion=RadiogenomicsLoss(),
+            device=device,
+        )
 
-    import numpy as np
-    import pandas as pd
+    preds_np = test_results.preds_np
+    targets_np = test_results.targets_np
 
-    preds_np = np.vstack(all_preds)
-    targets_np = np.vstack(all_targets)
-
-    preds_df = pd.DataFrame(
+    test_preds_actual_df = pd.DataFrame(
         [
             [test_ds.sample_ids[i]]
             + [
@@ -336,10 +404,17 @@ def main():
     )
 
     with open(output_dir / "test_predictions.csv", "w") as f:
-        preds_df.to_csv(f, index=False, float_format="%.6f")
+        test_preds_actual_df.to_csv(f, index=False, float_format="%.6f")
         f.close()
 
-    test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
+    _, _ , test_metrics = save_model_metrics(
+        output_dir=output_dir / "trained_metrics",
+        preds_np=preds_np,
+        targets_np=targets_np,
+        sample_ids=test_ds.sample_ids,
+        meta=meta
+    )
+
     test_metrics_summary = get_metrics_summary(test_metrics, split="test")
     logger.info(test_metrics_summary)
 
@@ -347,42 +422,6 @@ def main():
     with open(test_metrics_path, "w") as f:
         f.write(test_metrics_summary)
         f.close()
-
-    # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
-    per_gene_csv = output_dir / "per_gene_metrics.csv"
-
-    gene_names = meta["gene_names"]  # list of G gene names
-    per_gene_df = pd.DataFrame(
-        {
-            "gene": gene_names,
-            "pearson_r": test_metrics["per_gene_pearson"],
-            "spearman_r": test_metrics["per_gene_spearman"],
-            "r2": test_metrics["per_gene_r2"],
-        }
-    )
-    # Sort by Pearson r descending so best-predicted genes are at the top
-    per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(
-        drop=True
-    )
-    per_gene_df.to_csv(str(per_gene_csv), index=False, float_format="%.6f")
-    logger.info(f"Per-gene metrics saved → {per_gene_csv}  ({len(per_gene_df)} genes)")
-
-    # Per-sample Pearson is indexed by patient, not gene — save separately
-    per_sample_csv = output_dir / "per_sample_metrics.csv"
-    sample_ids = list(test_ds.sample_ids)
-    per_sample_df = pd.DataFrame(
-        {
-            "sample_id": sample_ids,
-            "pearson_r": test_metrics["per_sample_pearson"],
-        }
-    )
-    per_sample_df = per_sample_df.sort_values("pearson_r", ascending=False).reset_index(
-        drop=True
-    )
-    per_sample_df.to_csv(str(per_sample_csv), index=False, float_format="%.6f")
-    logger.info(
-        f"Per-sample metrics saved → {per_sample_csv}  ({len(per_sample_df)} samples)"
-    )
 
     # ── Attention analysis ────────────────────────────────────────────────────
     acfg = cfg.get("attention", {})
