@@ -38,12 +38,14 @@ from utils.losses import RadiogenomicsLoss
 # ── Add project root to path ──────────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).parent))
 
+from statsmodels.stats.multitest import multipletests
+
 from models.radiogenomics_transformer import RadiogenomicsTransformer
 from utils.attention_analysis import run_attention_analysis
 from utils.data_utils import build_dataloaders, load_and_preprocess
 from utils.metrics import compute_metrics, get_metrics_summary
-from utils.trainer import Trainer
 from utils.runner import run_epoch
+from utils.trainer import Trainer
 
 logging.basicConfig(
     level=logging.INFO,
@@ -116,13 +118,12 @@ def build_model(
     return model
 
 
-
 def save_model_metrics(
-        output_dir: Path,
-        preds_np: np.ndarray,
-        targets_np: np.ndarray,
-        sample_ids: list[str],
-        meta: dict
+    output_dir: Path,
+    preds_np: np.ndarray,
+    targets_np: np.ndarray,
+    sample_ids: list[str],
+    meta: dict,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -164,6 +165,7 @@ def save_model_metrics(
     )
 
     return per_gene_df, per_sample_df, test_metrics
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
@@ -307,10 +309,10 @@ def main():
     model = build_model(cfg, meta["radiomic_names"], meta["n_genes"])
     logger.info(f"Model: {model}")
 
-
     # Run the test set on untrained model and save the results
     # In order to get the threshold for Pearson Correlation per Gene
 
+    untrained_per_gene_df = None
     with torch.no_grad():
         test_results = run_epoch(
             loader=test_loader,
@@ -319,12 +321,12 @@ def main():
             device=device,
         )
 
-        save_model_metrics(
+        untrained_per_gene_df, _, _ = save_model_metrics(
             output_dir=output_dir / "untrained_metrics",
             preds_np=test_results.preds_np,
             targets_np=test_results.targets_np,
             sample_ids=test_ds.sample_ids,
-            meta=meta
+            meta=meta,
         )
 
     # ── Train ─────────────────────────────────────────────────────────────────
@@ -407,12 +409,44 @@ def main():
         test_preds_actual_df.to_csv(f, index=False, float_format="%.6f")
         f.close()
 
-    _, _ , test_metrics = save_model_metrics(
+    trained_per_gene_df, _, test_metrics = save_model_metrics(
         output_dir=output_dir / "trained_metrics",
         preds_np=preds_np,
         targets_np=targets_np,
         sample_ids=test_ds.sample_ids,
-        meta=meta
+        meta=meta,
+    )
+
+    # p value computation
+    trained_per_gene_df["p_value"] = trained_per_gene_df.apply(
+        lambda row: (
+            (untrained_per_gene_df["pearson_r"] >= row["pearson_r"]).sum()
+            / len(untrained_per_gene_df)
+        ),
+        axis=1,
+    )
+
+    
+
+    # holm-sidak correction
+
+    reject, p_corrected, _, _ = multipletests(
+        trained_per_gene_df["p_value"], alpha=0.05, method="holm-sidak"
+    )
+
+    trained_per_gene_df["significant"] = reject
+    trained_per_gene_df["p_corrected"] = p_corrected
+
+    trained_per_gene_df = trained_per_gene_df.sort_values(
+        ["significant", "p_value"], ascending=False
+    ).reset_index(drop=True)
+    trained_per_gene_df.to_csv(
+        str(output_dir / "trained_per_gene.csv"), index=False, float_format="%.6f"
+    )
+
+    print(f"Trained per-gene metrics saved → {output_dir / 'trained_per_gene.csv'}")
+    print(
+        f"p values < 0.05 count: {(trained_per_gene_df['p_value'] < 0.05).sum()} / {len(trained_per_gene_df)}"
     )
 
     test_metrics_summary = get_metrics_summary(test_metrics, split="test")
