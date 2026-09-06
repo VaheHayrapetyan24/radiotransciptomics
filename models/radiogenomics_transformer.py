@@ -41,15 +41,11 @@ Cross-attention maps: decoder layer l, head h → (B, G, T) attention weight mat
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
-
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from torch import nn
 
-from utils.tokenizer import RadiomicTokenizer
 from models.image_encoder import CTImageEncoder
-
+from utils.tokenizer import RadiomicTokenizer
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Custom Transformer Decoder Layer with attention storage
@@ -94,9 +90,9 @@ class DecoderLayerWithAttention(nn.Module):
         self,
         tgt: torch.Tensor,
         memory: torch.Tensor,
-        tgt_mask: Optional[torch.Tensor] = None,
-        memory_key_padding_mask: Optional[torch.Tensor] = None,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        tgt_mask: torch.Tensor | None = None,
+        memory_key_padding_mask: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """
         Returns:
             out       : (B, G, d_model)
@@ -183,8 +179,8 @@ class RadiogenomicsTransformer(nn.Module):
 
     def __init__(
         self,
-        feature_names: List[str],
-        feature_groups: List[Dict],
+        feature_names: list[str],
+        feature_groups: list[dict],
         n_genes: int,
         d_model: int = 256,
         nhead: int = 8,
@@ -279,9 +275,9 @@ class RadiogenomicsTransformer(nn.Module):
     def forward(
         self,
         ct_features: torch.Tensor,
-        ct_patch: Optional[torch.Tensor] = None,
+        ct_patch: torch.Tensor | None = None,
         return_attention: bool = False,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         """
         Parameters
         ----------
@@ -338,12 +334,12 @@ class RadiogenomicsTransformer(nn.Module):
         return out
 
     def predict(self, ct_features: torch.Tensor,
-                ct_patch: Optional[torch.Tensor] = None) -> torch.Tensor:
+                ct_patch: torch.Tensor | None = None) -> torch.Tensor:
         """Convenience method — returns raw predictions (B, G)."""
         return self.forward(ct_features, ct_patch=ct_patch)["predictions"]
 
     def get_attention_maps(self, ct_features: torch.Tensor,
-                           ct_patch: Optional[torch.Tensor] = None) -> torch.Tensor:
+                           ct_patch: torch.Tensor | None = None) -> torch.Tensor:
         """Returns cross-attention maps (B, G, T[+1], n_layers)."""
         with torch.no_grad():
             return self.forward(ct_features, ct_patch=ct_patch,

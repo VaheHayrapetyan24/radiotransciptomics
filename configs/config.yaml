@@ -142,6 +142,6 @@ imaging:
 attention:
   save_maps: true
   output_dir: "attention_maps"
-  aggregate_heads: "mean"       # "mean" | "max" | "all"
+  # aggregate_heads: "mean"       # "mean" | "last" | "all". not used for now
   top_k_radiomic: 10            # top-K radiomic tokens per gene for reporting
   top_k_genes: 50               # top-K genes per radiomic token for reporting

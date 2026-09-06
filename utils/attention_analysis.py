@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -41,13 +40,14 @@ logger = logging.getLogger(__name__)
 # Extract attention maps from test set
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @torch.no_grad()
 def extract_attention_maps(
     model: torch.nn.Module,
     loader: DataLoader,
     device: str = "cuda",
-    aggregate_layers: str = "mean",   # "mean" | "last" | "all"
-) -> Dict[str, np.ndarray]:
+    aggregate_layers: str = "mean",  # "mean" | "last" | "all"
+) -> dict[str, np.ndarray]:
     """
     Runs the full test/val loader and collects cross-attention maps.
 
@@ -61,15 +61,15 @@ def extract_attention_maps(
         sample_ids    : List[str]
     """
     model.eval()
-    all_attn    = []
-    all_preds   = []
+    all_attn = []
+    all_preds = []
     all_targets = []
-    all_ids     = []
+    all_ids = []
 
     for batch in loader:
-        ct    = batch["ct_features"].to(device)
-        rna   = batch["rnaseq"]
-        ids   = batch["sample_id"]
+        ct = batch["ct_features"].to(device)
+        rna = batch["rnaseq"]
+        ids = batch["sample_id"]
         patch = batch.get("ct_patch")
         if patch is not None:
             patch = patch.to(device)
@@ -78,10 +78,12 @@ def extract_attention_maps(
         # attn: (B, G, T, n_layers)
         attn = out["cross_attention"].cpu().numpy()
 
+        print(f"attention shape: {attn.shape}")
+
         if aggregate_layers == "mean":
-            attn = attn.mean(axis=-1)          # (B, G, T)
+            attn = attn.mean(axis=-1)  # (B, G, T)
         elif aggregate_layers == "last":
-            attn = attn[..., -1]               # (B, G, T)
+            attn = attn[..., -1]  # (B, G, T)
         else:
             # keep all layers; downstream code handles it
             pass
@@ -91,15 +93,15 @@ def extract_attention_maps(
         all_targets.append(rna.numpy())
         all_ids.extend(ids)
 
-    attn_matrix = np.vstack(all_attn)        # (N, G, T)
-    mean_attn   = attn_matrix.mean(axis=0)   # (G, T)
+    attn_matrix = np.vstack(all_attn)  # (N, G, T)
+    mean_attn = attn_matrix.mean(axis=0)  # (G, T)
 
     return {
         "attn_matrix": attn_matrix,
-        "mean_attn":   mean_attn,
-        "preds":       np.vstack(all_preds),
-        "targets":     np.vstack(all_targets),
-        "sample_ids":  all_ids,
+        "mean_attn": mean_attn,
+        "preds": np.vstack(all_preds),
+        "targets": np.vstack(all_targets),
+        "sample_ids": all_ids,
     }
 
 
@@ -107,13 +109,14 @@ def extract_attention_maps(
 # Summary tables
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def build_attention_summary(
     mean_attn: np.ndarray,
-    gene_names: List[str],
-    token_names: List[str],
+    gene_names: list[str],
+    token_names: list[str],
     top_k_radiomic: int = 10,
     top_k_genes: int = 50,
-) -> Dict:
+) -> dict:
     """
     Build human-readable summary DataFrames from the mean attention matrix.
 
@@ -142,12 +145,14 @@ def build_attention_summary(
         attn_row = mean_attn[g_idx]
         top_t_idx = np.argsort(attn_row)[::-1][:top_k_radiomic]
         for rank, t_idx in enumerate(top_t_idx):
-            rows.append({
-                "gene":           gene,
-                "rank":           rank + 1,
-                "radiomic_token": token_names[t_idx],
-                "attention":      float(attn_row[t_idx]),
-            })
+            rows.append(
+                {
+                    "gene": gene,
+                    "rank": rank + 1,
+                    "radiomic_token": token_names[t_idx],
+                    "attention": float(attn_row[t_idx]),
+                }
+            )
     df_top_radiomic_per_gene = pd.DataFrame(rows)
 
     # Top genes per radiomic token
@@ -156,26 +161,34 @@ def build_attention_summary(
         attn_col = mean_attn[:, t_idx]
         top_g_idx = np.argsort(attn_col)[::-1][:top_k_genes]
         for rank, g_idx in enumerate(top_g_idx):
-            rows.append({
-                "radiomic_token": token,
-                "rank":           rank + 1,
-                "gene":           gene_names[g_idx],
-                "attention":      float(attn_col[g_idx]),
-            })
+            rows.append(
+                {
+                    "radiomic_token": token,
+                    "rank": rank + 1,
+                    "gene": gene_names[g_idx],
+                    "attention": float(attn_col[g_idx]),
+                }
+            )
     df_top_genes_per_token = pd.DataFrame(rows)
 
     # Overall token importance (mean attention per radiomic token across all genes)
     token_importance = mean_attn.mean(axis=0)
-    df_token_importance = pd.DataFrame({
-        "radiomic_token":  token_names,
-        "mean_attention":  token_importance,
-    }).sort_values("mean_attention", ascending=False).reset_index(drop=True)
+    df_token_importance = (
+        pd.DataFrame(
+            {
+                "radiomic_token": token_names,
+                "mean_attention": token_importance,
+            }
+        )
+        .sort_values("mean_attention", ascending=False)
+        .reset_index(drop=True)
+    )
 
     return {
-        "df_full":                  df_full,
+        "df_full": df_full,
         "df_top_radiomic_per_gene": df_top_radiomic_per_gene,
-        "df_top_genes_per_token":   df_top_genes_per_token,
-        "df_token_importance":      df_token_importance,
+        "df_top_genes_per_token": df_top_genes_per_token,
+        "df_token_importance": df_token_importance,
     }
 
 
@@ -183,10 +196,11 @@ def build_attention_summary(
 # Visualizations
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def plot_global_attention_heatmap(
     mean_attn: np.ndarray,
-    gene_names: List[str],
-    token_names: List[str],
+    gene_names: list[str],
+    token_names: list[str],
     output_path: str,
     top_n_genes: int = 100,
     figsize: tuple = (14, 18),
@@ -196,9 +210,9 @@ def plot_global_attention_heatmap(
     """
     # Select top-N most attended genes
     gene_total_attn = mean_attn.sum(axis=1)
-    top_gene_idx    = np.argsort(gene_total_attn)[::-1][:top_n_genes]
-    attn_subset     = mean_attn[top_gene_idx]
-    gene_subset     = [gene_names[i] for i in top_gene_idx]
+    top_gene_idx = np.argsort(gene_total_attn)[::-1][:top_n_genes]
+    attn_subset = mean_attn[top_gene_idx]
+    gene_subset = [gene_names[i] for i in top_gene_idx]
 
     fig, ax = plt.subplots(figsize=figsize)
     sns.heatmap(
@@ -212,7 +226,9 @@ def plot_global_attention_heatmap(
     )
     ax.set_title(
         f"Cross-Attention: Top-{top_n_genes} Genes × Radiomic Token Groups",
-        fontsize=14, fontweight="bold", pad=15,
+        fontsize=14,
+        fontweight="bold",
+        pad=15,
     )
     ax.set_xlabel("Radiomic Feature Group", fontsize=11)
     ax.set_ylabel("Gene", fontsize=11)
@@ -231,9 +247,7 @@ def plot_token_importance_bar(
 ) -> None:
     """Bar chart of overall radiomic token attention importance."""
     fig, ax = plt.subplots(figsize=figsize)
-    colors = plt.cm.Oranges(
-        np.linspace(0.4, 0.9, len(df_token_importance))[::-1]
-    )
+    colors = plt.cm.Oranges(np.linspace(0.4, 0.9, len(df_token_importance))[::-1])
     bars = ax.barh(
         df_token_importance["radiomic_token"],
         df_token_importance["mean_attention"],
@@ -243,8 +257,13 @@ def plot_token_importance_bar(
     ax.set_title("Radiomic Token Group Importance", fontsize=13, fontweight="bold")
     ax.invert_yaxis()
     for bar, val in zip(bars, df_token_importance["mean_attention"]):
-        ax.text(val + 0.0005, bar.get_y() + bar.get_height() / 2,
-                f"{val:.4f}", va="center", fontsize=9)
+        ax.text(
+            val + 0.0005,
+            bar.get_y() + bar.get_height() / 2,
+            f"{val:.4f}",
+            va="center",
+            fontsize=9,
+        )
     plt.tight_layout()
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
@@ -258,16 +277,32 @@ def plot_per_gene_pearson_histogram(
 ) -> None:
     """Histogram of per-gene Pearson r on the test set."""
     fig, ax = plt.subplots(figsize=figsize)
-    ax.hist(per_gene_pearson, bins=60, color="#2196F3", edgecolor="white",
-            linewidth=0.5, alpha=0.85)
-    ax.axvline(np.median(per_gene_pearson), color="#E91E63", linewidth=2,
-               label=f"Median r = {np.median(per_gene_pearson):.3f}")
-    ax.axvline(np.mean(per_gene_pearson), color="#FF9800", linewidth=2,
-               linestyle="--", label=f"Mean r = {np.mean(per_gene_pearson):.3f}")
+    ax.hist(
+        per_gene_pearson,
+        bins=60,
+        color="#2196F3",
+        edgecolor="white",
+        linewidth=0.5,
+        alpha=0.85,
+    )
+    ax.axvline(
+        np.median(per_gene_pearson),
+        color="#E91E63",
+        linewidth=2,
+        label=f"Median r = {np.median(per_gene_pearson):.3f}",
+    )
+    ax.axvline(
+        np.mean(per_gene_pearson),
+        color="#FF9800",
+        linewidth=2,
+        linestyle="--",
+        label=f"Mean r = {np.mean(per_gene_pearson):.3f}",
+    )
     ax.set_xlabel("Per-Gene Pearson Correlation (r)", fontsize=11)
     ax.set_ylabel("Number of Genes", fontsize=11)
-    ax.set_title("Distribution of Per-Gene Pearson r — Test Set", fontsize=13,
-                 fontweight="bold")
+    ax.set_title(
+        "Distribution of Per-Gene Pearson r — Test Set", fontsize=13, fontweight="bold"
+    )
     ax.legend(fontsize=10)
     plt.tight_layout()
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
@@ -279,16 +314,17 @@ def plot_per_gene_pearson_histogram(
 # Run full interpretability pipeline
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def run_attention_analysis(
     model: torch.nn.Module,
     test_loader: DataLoader,
-    gene_names: List[str],
-    token_names: List[str],
+    gene_names: list[str],
+    token_names: list[str],
     output_dir: str = "outputs/attention_maps",
     device: str = "cuda",
     top_k_radiomic: int = 10,
     top_k_genes: int = 50,
-) -> Dict:
+) -> dict:
     """
     Full pipeline: extract → summarize → visualize → save CSV reports.
     Returns the extracted data dict.
@@ -311,23 +347,31 @@ def run_attention_analysis(
 
     # ── Attention summaries ───────────────────────────────────────────────────
     summary = build_attention_summary(
-        data["mean_attn"], gene_names, token_names,
-        top_k_radiomic=top_k_radiomic, top_k_genes=top_k_genes,
+        data["mean_attn"],
+        gene_names,
+        token_names,
+        top_k_radiomic=top_k_radiomic,
+        top_k_genes=top_k_genes,
     )
 
     # ── Save CSVs ─────────────────────────────────────────────────────────────
     summary["df_full"].to_csv(output_path / "attention_matrix_full.csv")
     summary["df_top_radiomic_per_gene"].to_csv(
-        output_path / "top_radiomic_per_gene.csv", index=False)
+        output_path / "top_radiomic_per_gene.csv", index=False
+    )
     summary["df_top_genes_per_token"].to_csv(
-        output_path / "top_genes_per_radiomic_token.csv", index=False)
+        output_path / "top_genes_per_radiomic_token.csv", index=False
+    )
     summary["df_token_importance"].to_csv(
-        output_path / "radiomic_token_importance.csv", index=False)
+        output_path / "radiomic_token_importance.csv", index=False
+    )
     logger.info(f"Saved attention CSV reports → {output_path}")
 
     # ── Plots ─────────────────────────────────────────────────────────────────
     plot_global_attention_heatmap(
-        data["mean_attn"], gene_names, token_names,
+        data["mean_attn"],
+        gene_names,
+        token_names,
         str(output_path / "attention_heatmap.png"),
     )
     plot_token_importance_bar(
