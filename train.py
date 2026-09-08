@@ -33,6 +33,8 @@ import pandas as pd
 import torch
 import yaml
 
+from postprocess import postprocess
+from save_model_metrics import save_model_metrics
 from utils.losses import RadiogenomicsLoss
 
 # ── Add project root to path ──────────────────────────────────────────────────
@@ -43,7 +45,7 @@ from statsmodels.stats.multitest import multipletests
 from models.radiogenomics_transformer import RadiogenomicsTransformer
 from utils.attention_analysis import run_attention_analysis
 from utils.data_utils import build_dataloaders, load_and_preprocess
-from utils.metrics import compute_metrics, get_metrics_summary
+from utils.metrics import get_metrics_summary, print_and_save_metrics_summary
 from utils.runner import run_epoch
 from utils.trainer import Trainer
 
@@ -117,54 +119,6 @@ def build_model(
     )
     return model
 
-
-def save_model_metrics(
-    output_dir: Path,
-    preds_np: np.ndarray,
-    targets_np: np.ndarray,
-    sample_ids: list[str],
-    meta: dict,
-):
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
-
-    # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
-    per_gene_csv = output_dir / "per_gene_metrics.csv"
-
-    gene_names = meta["gene_names"]  # list of G gene names
-    per_gene_df = pd.DataFrame(
-        {
-            "gene": gene_names,
-            "pearson_r": test_metrics["per_gene_pearson"],
-            "spearman_r": test_metrics["per_gene_spearman"],
-            "r2": test_metrics["per_gene_r2"],
-        }
-    )
-    # Sort by Pearson r descending so best-predicted genes are at the top
-    per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(
-        drop=True
-    )
-    per_gene_df.to_csv(str(per_gene_csv), index=False, float_format="%.6f")
-    logger.info(f"Per-gene metrics saved → {per_gene_csv}  ({len(per_gene_df)} genes)")
-
-    # Per-sample Pearson is indexed by patient, not gene — save separately
-    per_sample_csv = output_dir / "per_sample_metrics.csv"
-    per_sample_df = pd.DataFrame(
-        {
-            "sample_id": sample_ids,
-            "pearson_r": test_metrics["per_sample_pearson"],
-        }
-    )
-    per_sample_df = per_sample_df.sort_values("pearson_r", ascending=False).reset_index(
-        drop=True
-    )
-    per_sample_df.to_csv(str(per_sample_csv), index=False, float_format="%.6f")
-    logger.info(
-        f"Per-sample metrics saved → {per_sample_csv}  ({len(per_sample_df)} samples)"
-    )
-
-    return per_gene_df, per_sample_df, test_metrics
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -449,13 +403,12 @@ def main():
         f"p values < 0.05 count: {(trained_per_gene_df['p_value'] < 0.05).sum()} / {len(trained_per_gene_df)}"
     )
 
-    test_metrics_summary = get_metrics_summary(test_metrics, split="test")
-    logger.info(test_metrics_summary)
+    print_and_save_metrics_summary(test_metrics, output_dir=output_dir, split="test")
 
-    test_metrics_path = output_dir / "test_metrics.txt"
-    with open(test_metrics_path, "w") as f:
-        f.write(test_metrics_summary)
-        f.close()
+    # calculating useful only gene metrics
+    postprocess(
+        directory=output_dir,
+    )
 
     # ── Attention analysis ────────────────────────────────────────────────────
     acfg = cfg.get("attention", {})

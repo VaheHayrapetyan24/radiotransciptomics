@@ -16,11 +16,23 @@ All functions accept numpy arrays shaped (N_samples, N_genes).
 
 from __future__ import annotations
 
+import logging
+import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 from scipy.stats import pearsonr, spearmanr
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger("metrics")
 
 
 def _safe_r2(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -176,3 +188,17 @@ def get_metrics_summary(metrics: dict, split: str = "test") -> str:
     {f"  [!] Collapsed genes (const pred): {collapsed} — model predicts flat output for these" if collapsed > 0 else ""}
 {"─" * 50}
 """
+
+
+def print_and_save_metrics_summary(
+        metrics: dict, 
+        output_dir: Path,
+        split: str = "test"
+):
+    test_metrics_summary = get_metrics_summary(metrics, split=split)
+    logger.info(test_metrics_summary)
+
+    test_metrics_path = output_dir / "test_metrics.txt"
+    with open(test_metrics_path, "w") as f:
+        f.write(test_metrics_summary)
+        f.close()

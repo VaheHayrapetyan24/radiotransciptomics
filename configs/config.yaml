@@ -92,7 +92,7 @@ model:
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
-  epochs: 80
+  epochs: 200
   batch_size: 16            # GPU has headroom; doubles throughput
   learning_rate: 5.0e-5    # slightly lower for larger model — avoids early divergence
   weight_decay: 1.0e-4     # stronger regularization for larger capacity
