@@ -18,7 +18,7 @@ torchvision>=0.17.0
 
 # Optional — only needed if you run PyRadiomics on raw CT DICOMs later.
 # Requires numpy already installed. Comment out if not needed yet.
-# pyradiomics>=3.0.1
+pyradiomics>=3.0.1
 # SimpleITK>=2.3.0
 # GEOparse>=2.0.3
 # h5py>=3.9.0
