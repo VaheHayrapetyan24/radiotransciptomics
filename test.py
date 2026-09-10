@@ -24,20 +24,26 @@ import pandas as pd
 import pydicom
 import yaml
 
-from utils.dicom_utils import build_aim_coord_map, get_volume_and_mask_full_aligned
+from radiomics_extraction import extract_radiomics_features
+from utils.dicom_utils import (
+    Spacing,
+    build_aim_coord_map,
+    get_volume_and_mask_full_aligned,
+)
 
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+patient_ids = ["R01-003", "R01-004"]
 
-def show_mask():
-    dcm_paths = [
+dcm_paths = [
     # "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-001/09-06-1990-NA-CT CHEST ABD PELVIS WITH CON-98785/1000.000000-3D Slicer segmentation result-67652/1-1.dcm",
     # "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-002/09-20-1990-NA-CT THORAX-55296/1000.000000-3D Slicer segmentation result-74062/1-1.dcm",
     "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-146/08-28-1996-NA-CT Chest Reference Only-27444/1000.000000-ePAD Generated DSO Dec-22-1434-03566/1-1.dcm"
-    ]
+]
 
+def show_mask():
     for dcm_path in dcm_paths:
         ds = pydicom.dcmread(dcm_path)
 
@@ -73,39 +79,30 @@ def show_mask():
 
 
 
-def show_aligned_both():
+def get_volumes_of_patients() -> list[tuple[np.ndarray, np.ndarray, Spacing]]:
     with open("configs/config.yaml") as f:
         cfg = yaml.safe_load(f)
 
     icfg = cfg.get("imaging", {})
-    # dcfg = cfg.get("data", {})
 
     dicom_root = icfg.get("dicom_root", "")
     coords_csv = "data/aim_nodule_coords.csv"
-    # patch_cache = icfg.get("patch_cache_dir", "data/ct_patches")
-    # patch_size = icfg.get("patch_size", 64)
-    # ct_feat_path = dcfg.get(
-    #     "ct_features_path", "data/ct_semantic_clinical_features.csv"
-    # )
-    # id_col = dcfg.get("sample_id_col", "Case ID")
 
-    # ct_df = pd.read_csv(ct_feat_path)
-    # if id_col in ct_df.columns:
-    #     patient_ids = ct_df[id_col].tolist()
-    # else:
-    #     patient_ids = ct_df.index.tolist()
-    # patient_ids = [str(p) for p in patient_ids if str(p).startswith("R01")]
-
-    patient_ids = ["R01-003"]
 
     coord_map = build_aim_coord_map(coords_csv)
 
-    print(f"typeof coord_map: {type(coord_map)}")
+    # print(f"typeof coord_map: {type(coord_map)}")
 
-    print(f"Loaded {len(coord_map)} patient coordinates from {coords_csv}")
+    # print(f"Loaded {len(coord_map)} patient coordinates from {coords_csv}")
+
+    results = [get_volume_and_mask_full_aligned(patient_id, dicom_root, coord_map) for patient_id in patient_ids]
 
 
-    volume_hu, mask = get_volume_and_mask_full_aligned(patient_ids[0], dicom_root, coord_map)
+    return results
+
+
+def show_aligned_both():
+    volume_hu, mask, spacing = get_volumes_of_patients()
 
     plt.ion()
     fig, (ax_vol, ax_mask) = plt.subplots(1, 2, figsize=(12, 6))
@@ -135,6 +132,19 @@ def show_aligned_both():
     plt.show()
 
 
+def extract_radiomics():
+    results = get_volumes_of_patients()
+
+    for volume_hu, mask, spacing in results:
+
+        features = extract_radiomics_features(volume_hu, mask, spacing)
+        print(f"Extracted {len(features)} radiomics features:")
+        for key, val in features.items():
+            print(f"{key}: {val}")
+
+        print("\n" + "=" * 40 + "\n" * 3)
+
+
 if __name__ == "__main__":
     # show_mask()
-    show_aligned_both()
+    extract_radiomics()

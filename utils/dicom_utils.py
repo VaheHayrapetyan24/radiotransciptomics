@@ -191,12 +191,21 @@ def _find_mask_file(patient_dir: Path) -> Tuple[Optional[Path], Optional[str]]:
 # DICOM loaders
 # ─────────────────────────────────────────────────────────────────────────────
 
+class Spacing:
+    def __init__(self, x: float, y: float, z: float):
+        self.x = x
+        self.y = y
+        self.z = z
+
+    def __repr__(self):
+        return f"Spacing(x={self.x:.3f}, y={self.y:.3f}, z={self.z:.3f})"
+
 def _load_dicom_series(
     series_dir: Path,
-) -> Tuple[Optional[np.ndarray], Optional[List]]:
+) -> tuple[np.ndarray | None, list | None, Spacing | None]:
     """
     Load all *.dcm in series_dir, sort by z-position, stack into (S, H, W) HU.
-    Returns (volume_hu, sorted_slices) or (None, None).
+    Returns (volume_hu, sorted_slices, spacing) or (None, None, None).
     """
     try:
         import pydicom
@@ -206,7 +215,7 @@ def _load_dicom_series(
     dcm_files = sorted(series_dir.glob("*.dcm"))
     if not dcm_files:
         logger.warning(f"No .dcm files in {series_dir}")
-        return None, None
+        return None, None, None
 
     slices = []
     for f in dcm_files:
@@ -216,7 +225,9 @@ def _load_dicom_series(
             continue
 
     if not slices:
-        return None, None
+        return None, None, None
+
+    spacing = Spacing(1.0, 1.0, 1.0)
 
     def _z(ds):
         try:
@@ -225,6 +236,17 @@ def _load_dicom_series(
             return 0.0
 
     slices.sort(key=_z)
+    if len(slices) >= 2:
+        z_positions = [_z(s) for s in slices]
+        diffs = [abs(z_positions[i+1] - z_positions[i]) for i in range(len(z_positions) - 1)]
+        dz = float(np.median(diffs)) if diffs else float(getattr(slices[0], "SliceThickness", 1.0))
+        if dz <= 0:
+            dz = float(getattr(slices[0], "SliceThickness", 1.0))
+            
+        spacing.z = dz
+        pixelSpacing = getattr(slices[0], "PixelSpacing", [1.0, 1.0])
+        spacing.x = float(pixelSpacing[1])
+        spacing.y = float(pixelSpacing[0])
 
     volume = np.stack(
         [ds.pixel_array.astype(np.float32) *
@@ -233,7 +255,7 @@ def _load_dicom_series(
          for ds in slices],
         axis=0,
     )   # (S, H, W) in HU
-    return volume, slices
+    return volume, slices, spacing
 
 
 def _load_mask_volume(
@@ -378,7 +400,7 @@ def get_volume_and_mask_full_aligned(
     patient_id:  str,
     dicom_root:  str,
     coord_map:   dict,
-) -> tuple[np.ndarray | None, np.ndarray | None]:
+) -> tuple[np.ndarray | None, np.ndarray | None, Spacing | None]:
     """
         Load the full CT volume and aligned mask for a patient.
         Returns (volume_hu, mask_volume) or (None, None) if the CT series cannot be loaded.
@@ -427,7 +449,7 @@ def get_volume_and_mask_full_aligned(
     print(f"  CT series  : {series_dir.name}")
 
     # ── Load CT volume ────────────────────────────────────────────────────────
-    volume_hu, ct_slices = _load_dicom_series(series_dir)
+    volume_hu, ct_slices, spacing = _load_dicom_series(series_dir)
     if volume_hu is None:
         print("  [MISSING] Could not load CT DICOM series")
         return None
@@ -440,14 +462,14 @@ def get_volume_and_mask_full_aligned(
 
     if mask_file is None:
         print("  [NO MASK] No segmentation folder found — using zeros CT + ones mask")
-        return volume_hu, ct_slices, None
+        return volume_hu, ct_slices, spacing
 
     print(f"  Mask type  : {mask_type}  ({mask_file})")
     result = _load_mask_volume(mask_file, ct_slices)
 
     if result is None:
         print("  [NO MASK] Could not load mask volume — using zeros CT + ones mask")
-        return volume_hu, ct_slices, None
+        return volume_hu, ct_slices, spacing
 
     mask_volume, n_matched = result
     n_tumor_voxels = int(mask_volume.sum())
@@ -457,9 +479,9 @@ def get_volume_and_mask_full_aligned(
     if n_tumor_voxels == 0:
         print("  [WARN] Mask is all zeros — no tumor voxels found after alignment")
         print("  Falling back to zeros CT + ones mask")
-        return volume_hu, ct_slices, None
+        return volume_hu, ct_slices, spacing
 
-    return volume_hu, mask_volume
+    return volume_hu, mask_volume, spacing
 
 
 # ─────────────────────────────────────────────────────────────────────────────
