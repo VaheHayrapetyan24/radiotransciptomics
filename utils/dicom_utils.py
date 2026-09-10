@@ -374,31 +374,15 @@ def _resize_volume(vol: np.ndarray, target: int, order: int = 1) -> np.ndarray:
     return zoom(vol.astype(np.float32), factors, order=order)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Main extraction function
-# ─────────────────────────────────────────────────────────────────────────────
-
-def extract_tumor_patch(
+def get_volume_and_mask_full_aligned(
     patient_id:  str,
     dicom_root:  str,
-    coord_map:   Dict,
-    patch_size:  int = 64,
-    hu_centre:   int = HU_WINDOW_CENTRE,
-    hu_width:    int = HU_WINDOW_WIDTH,
-    margin:      int = 4,
-) -> Optional[np.ndarray]:
+    coord_map:   dict,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
     """
-    Extract a 2-channel (CT, mask) tumor patch for one patient.
-
-    Returns float32 ndarray of shape (2, patch_size, patch_size, patch_size):
-      channel 0: HU-windowed CT crop, resized to patch_size³, range [0,1]
-      channel 1: binary mask crop, resized to patch_size³, values {0,1}
-
-    If no mask is found:
-      channel 0: zeros (all-air HU after windowing)
-      channel 1: ones  (white fallback = "no mask")
-
-    Returns None only if the CT series cannot be loaded at all.
+        Load the full CT volume and aligned mask for a patient.
+        Returns (volume_hu, mask_volume) or (None, None) if the CT series cannot be loaded.
+        mask_volume is aligned to the CT volume
     """
     pid = patient_id
     print(f"\n{'─'*60}")
@@ -422,8 +406,11 @@ def extract_tumor_patch(
     print(f"{pid in MISSING_CT_MAP}")
     # ── Find CT series ────────────────────────────────────────────────────────
 
-    override_dir = patient_dir / MISSING_CT_MAP[pid]
-    if override_dir.exists() and override_dir.is_dir():
+    override_dir = None
+    if pid in MISSING_CT_MAP:
+        override_dir = MISSING_CT_MAP[pid]
+
+    if override_dir and override_dir.exists() and override_dir.is_dir():
         # override_dir = patient_dir / MISSING_CT_MAP[pid]
         # if override_dir.exists() and override_dir.is_dir():
         series_dir = override_dir
@@ -442,7 +429,7 @@ def extract_tumor_patch(
     # ── Load CT volume ────────────────────────────────────────────────────────
     volume_hu, ct_slices = _load_dicom_series(series_dir)
     if volume_hu is None:
-        print(f"  [MISSING] Could not load CT DICOM series")
+        print("  [MISSING] Could not load CT DICOM series")
         return None
 
     S, H, W = volume_hu.shape
@@ -452,19 +439,15 @@ def extract_tumor_patch(
     mask_file, mask_type = _find_mask_file(patient_dir)
 
     if mask_file is None:
-        print(f"  [NO MASK] No segmentation folder found — using zeros CT + ones mask")
-        fallback = np.zeros((2, patch_size, patch_size, patch_size), dtype=np.float32)
-        fallback[1] = 1.0
-        return fallback
+        print("  [NO MASK] No segmentation folder found — using zeros CT + ones mask")
+        return volume_hu, ct_slices, None
 
     print(f"  Mask type  : {mask_type}  ({mask_file})")
     result = _load_mask_volume(mask_file, ct_slices)
 
     if result is None:
-        print(f"  [NO MASK] Could not load mask volume — using zeros CT + ones mask")
-        fallback = np.zeros((2, patch_size, patch_size, patch_size), dtype=np.float32)
-        fallback[1] = 1.0
-        return fallback
+        print("  [NO MASK] Could not load mask volume — using zeros CT + ones mask")
+        return volume_hu, ct_slices, None
 
     mask_volume, n_matched = result
     n_tumor_voxels = int(mask_volume.sum())
@@ -472,8 +455,48 @@ def extract_tumor_patch(
     print(f"  Tumor voxels in mask      : {n_tumor_voxels}")
 
     if n_tumor_voxels == 0:
-        print(f"  [WARN] Mask is all zeros — no tumor voxels found after alignment")
-        print(f"  Falling back to zeros CT + ones mask")
+        print("  [WARN] Mask is all zeros — no tumor voxels found after alignment")
+        print("  Falling back to zeros CT + ones mask")
+        return volume_hu, ct_slices, None
+
+    return volume_hu, mask_volume
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main extraction function
+# ─────────────────────────────────────────────────────────────────────────────
+
+def extract_tumor_patch(
+    pid:  str,
+    dicom_root:  str,
+    coord_map:   dict,
+    patch_size:  int = 64,
+    hu_centre:   int = HU_WINDOW_CENTRE,
+    hu_width:    int = HU_WINDOW_WIDTH,
+    margin:      int = 4,
+) -> np.ndarray | None:
+    """
+    Extract a 2-channel (CT, mask) tumor patch for one patient.
+
+    Returns float32 ndarray of shape (2, patch_size, patch_size, patch_size):
+      channel 0: HU-windowed CT crop, resized to patch_size³, range [0,1]
+      channel 1: binary mask crop, resized to patch_size³, values {0,1}
+
+    If no mask is found:
+      channel 0: zeros (all-air HU after windowing)
+      channel 1: ones  (white fallback = "no mask")
+
+    Returns None only if the CT series cannot be loaded at all.
+    """
+
+    volume_hu, mask_volume = get_volume_and_mask_full_aligned(pid, dicom_root, coord_map)
+
+    if volume_hu is None:
+        print("  [MISSING] Could not load CT DICOM series")
+        return None
+
+    if mask_volume is None:
+        print("  [NO MASK] Could not load mask volume — using zeros CT + ones mask")
         fallback = np.zeros((2, patch_size, patch_size, patch_size), dtype=np.float32)
         fallback[1] = 1.0
         return fallback
@@ -521,14 +544,14 @@ def extract_tumor_patch(
 # ─────────────────────────────────────────────────────────────────────────────
 
 def precompute_patches(
-    patient_ids: List[str],
+    patient_ids: list[str],
     dicom_root:  str,
     coords_csv:  str,
     cache_dir:   str,
     patch_size:  int  = 64,
     overwrite:   bool = False,
     margin:      int  = 4,
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """
     Extract 2-channel (CT, mask) patches for all patients and cache as .npy.
     Returns { patient_id: npy_path } for successfully extracted patients.
@@ -566,13 +589,13 @@ def precompute_patches(
 
     # ── Summary ───────────────────────────────────────────────────────────────
     print(f"\n{'='*60}")
-    print(f"  SUMMARY")
+    print("  SUMMARY")
     print(f"{'='*60}")
     print(f"  Total patients   : {total}")
     print(f"  Patches saved    : {len(cache_map)}")
     print(f"  Failed (no CT)   : {len(missing)}")
     if missing:
-        print(f"\n  [MISSING PATIENTS — no CT series found]")
+        print("\n  [MISSING PATIENTS — no CT series found]")
         for m in missing:
             print(f"    - {m}")
     print(f"{'='*60}\n")

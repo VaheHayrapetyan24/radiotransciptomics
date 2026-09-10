@@ -64,13 +64,23 @@ def main():
     parser = argparse.ArgumentParser(
         description="Precompute 2-channel CT+mask tumor patches"
     )
-    parser.add_argument("--config",    default="configs/config.yaml")
-    parser.add_argument("--overwrite", action="store_true",
-                        help="Re-extract even if .npy already exists")
-    parser.add_argument("--patient",   default=None,
-                        help="Process only one patient ID (e.g. R01-033) — for debugging")
-    parser.add_argument("--margin",    type=int, default=4,
-                        help="Extra voxels to add around tumor bounding box (default: 4)")
+    parser.add_argument("--config", default="configs/config.yaml")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-extract even if .npy already exists",
+    )
+    parser.add_argument(
+        "--patient",
+        default=None,
+        help="Process only one patient ID (e.g. R01-033) — for debugging",
+    )
+    parser.add_argument(
+        "--margin",
+        type=int,
+        default=4,
+        help="Extra voxels to add around tumor bounding box (default: 4)",
+    )
     args = parser.parse_args()
 
     os.chdir(Path(__file__).parent)
@@ -81,12 +91,14 @@ def main():
     icfg = cfg.get("imaging", {})
     dcfg = cfg.get("data", {})
 
-    dicom_root   = icfg.get("dicom_root", "")
-    coords_csv   = "data/aim_nodule_coords.csv"
-    patch_cache  = icfg.get("patch_cache_dir", "data/ct_patches")
-    patch_size   = icfg.get("patch_size", 64)
-    ct_feat_path = dcfg.get("ct_features_path", "data/ct_semantic_clinical_features.csv")
-    id_col       = dcfg.get("sample_id_col", "Case ID")
+    dicom_root = icfg.get("dicom_root", "")
+    coords_csv = "data/aim_nodule_coords.csv"
+    patch_cache = icfg.get("patch_cache_dir", "data/ct_patches")
+    patch_size = icfg.get("patch_size", 64)
+    ct_feat_path = dcfg.get(
+        "ct_features_path", "data/ct_semantic_clinical_features.csv"
+    )
+    id_col = dcfg.get("sample_id_col", "Case ID")
 
     # ── Validate paths ────────────────────────────────────────────────────────
     if not dicom_root or not Path(dicom_root).exists():
@@ -130,9 +142,9 @@ def main():
         logger.info(f"DEBUG MODE — processing single patient: {args.patient}")
 
     # ── Print run config ──────────────────────────────────────────────────────
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("  CT Patch Pre-extraction")
-    print("="*60)
+    print("=" * 60)
     print(f"  Patients to process : {len(patient_ids)}")
     print(f"  DICOM root          : {dicom_root}")
     print(f"  Coords CSV          : {coords_csv}")
@@ -143,7 +155,7 @@ def main():
     print(f"  Output shape        : (2, {patch_size}, {patch_size}, {patch_size})")
     print(f"    channel 0 = HU-windowed CT  [0, 1]")
     print(f"    channel 1 = binary mask     {{0, 1}}")
-    print("="*60)
+    print("=" * 60)
     print()
     print("  For each patient you will see:")
     print("    - Which mask type was found (3D Slicer / ePAD / none)")
@@ -155,27 +167,29 @@ def main():
     from utils.dicom_utils import precompute_patches
 
     cache_map = precompute_patches(
-        patient_ids = patient_ids,
-        dicom_root  = dicom_root,
-        coords_csv  = coords_csv,
-        cache_dir   = patch_cache,
-        patch_size  = patch_size,
-        overwrite   = args.overwrite,
-        margin      = args.margin,
+        patient_ids=patient_ids,
+        dicom_root=dicom_root,
+        coords_csv=coords_csv,
+        cache_dir=patch_cache,
+        patch_size=patch_size,
+        overwrite=args.overwrite,
+        margin=args.margin,
     )
 
-    n_ok      = len(cache_map)
-    n_total   = len(patient_ids)
+    n_ok = len(cache_map)
+    n_total = len(patient_ids)
     n_missing = n_total - n_ok
 
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"  DONE")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"  Extracted : {n_ok}/{n_total} patches")
     if n_missing > 0:
         print(f"  Missing   : {n_missing} patients had no CT series")
         print(f"              They will train without imaging data")
-        print(f"              (model degrades gracefully — tabular features still used)")
+        print(
+            f"              (model degrades gracefully — tabular features still used)"
+        )
     print()
     print(f"  Next steps:")
     print(f"    1. Open configs/config.yaml and confirm:")
@@ -186,7 +200,7 @@ def main():
     print(f"           use_image_encoder: true")
     print(f"           patch_size: {patch_size}")
     print(f"    2. Run:  python train.py")
-    print(f"{'='*60}\n")
+    print(f"{'=' * 60}\n")
 
 
 if __name__ == "__main__":

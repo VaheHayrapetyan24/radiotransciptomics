@@ -19,52 +19,122 @@
 # volume = np.stack([d.pixel_array for d in datasets], axis=0)
 # print(volume.shape)  # e.g. (num_slices, height, width)
 
-import pydicom
 import matplotlib
+import pandas as pd
+import pydicom
+import yaml
+
+from utils.dicom_utils import build_aim_coord_map, get_volume_and_mask_full_aligned
 
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import numpy as np
 
 
+def show_mask():
+    dcm_paths = [
+    # "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-001/09-06-1990-NA-CT CHEST ABD PELVIS WITH CON-98785/1000.000000-3D Slicer segmentation result-67652/1-1.dcm",
+    # "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-002/09-20-1990-NA-CT THORAX-55296/1000.000000-3D Slicer segmentation result-74062/1-1.dcm",
+    "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-146/08-28-1996-NA-CT Chest Reference Only-27444/1000.000000-ePAD Generated DSO Dec-22-1434-03566/1-1.dcm"
+    ]
+
+    for dcm_path in dcm_paths:
+        ds = pydicom.dcmread(dcm_path)
+
+        # print(ds.dir())
+        vol = ds.pixel_array
+
+        print(f"Unique values in volume: {np.unique(vol)}, shape: {vol.shape} for {dcm_path} \n\n")
+
+
+        # def normalize_slice(img):
+        #     img = img.astype(np.float32)
+        #     mn, mx = img.min(), img.max()
+        #     if mx > mn:
+        #         img = (img - mn) / (mx - mn)
+        #     return img
+
+        plt.ion()
+        fig, ax = plt.subplots()
+
+        img = ax.imshow(vol[0], cmap="gray", vmin=0, vmax=1)
+        ax.set_title("z = 0")
+        ax.axis("off")
+
+        for z in range(vol.shape[0] - 1, 0, -1):
+            img.set_data(vol[z])
+            ax.set_title(f"z = {z}")
+            fig.canvas.draw_idle()
+            plt.pause(0.08)
+
+
+        plt.ioff()
+        plt.show()
 
 
 
-dcm_paths = [
-# "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-001/09-06-1990-NA-CT CHEST ABD PELVIS WITH CON-98785/1000.000000-3D Slicer segmentation result-67652/1-1.dcm",
-# "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-002/09-20-1990-NA-CT THORAX-55296/1000.000000-3D Slicer segmentation result-74062/1-1.dcm",
-"/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074/NSCLC Radiogenomics/R01-146/08-28-1996-NA-CT Chest Reference Only-27444/1000.000000-ePAD Generated DSO Dec-22-1434-03566/1-1.dcm"
-]
+def show_aligned_both():
+    with open("configs/config.yaml") as f:
+        cfg = yaml.safe_load(f)
 
-for dcm_path in dcm_paths:
-    ds = pydicom.dcmread(dcm_path)
+    icfg = cfg.get("imaging", {})
+    # dcfg = cfg.get("data", {})
 
-    # print(ds.dir())
-    vol = ds.pixel_array
+    dicom_root = icfg.get("dicom_root", "")
+    coords_csv = "data/aim_nodule_coords.csv"
+    # patch_cache = icfg.get("patch_cache_dir", "data/ct_patches")
+    # patch_size = icfg.get("patch_size", 64)
+    # ct_feat_path = dcfg.get(
+    #     "ct_features_path", "data/ct_semantic_clinical_features.csv"
+    # )
+    # id_col = dcfg.get("sample_id_col", "Case ID")
 
-    print(f"Unique values in volume: {np.unique(vol)}, shape: {vol.shape} for {dcm_path} \n\n")
+    # ct_df = pd.read_csv(ct_feat_path)
+    # if id_col in ct_df.columns:
+    #     patient_ids = ct_df[id_col].tolist()
+    # else:
+    #     patient_ids = ct_df.index.tolist()
+    # patient_ids = [str(p) for p in patient_ids if str(p).startswith("R01")]
+
+    patient_ids = ["R01-003"]
+
+    coord_map = build_aim_coord_map(coords_csv)
+
+    print(f"typeof coord_map: {type(coord_map)}")
+
+    print(f"Loaded {len(coord_map)} patient coordinates from {coords_csv}")
 
 
-    # def normalize_slice(img):
-    #     img = img.astype(np.float32)
-    #     mn, mx = img.min(), img.max()
-    #     if mx > mn:
-    #         img = (img - mn) / (mx - mn)
-    #     return img
+    volume_hu, mask = get_volume_and_mask_full_aligned(patient_ids[0], dicom_root, coord_map)
 
     plt.ion()
-    fig, ax = plt.subplots()
+    fig, (ax_vol, ax_mask) = plt.subplots(1, 2, figsize=(12, 6))
 
-    img = ax.imshow(vol[0], cmap="gray", vmin=0, vmax=1)
-    ax.set_title("z = 0")
-    ax.axis("off")
+    img = ax_vol.imshow(volume_hu[0], cmap="gray", vmin=0, vmax=1)
+    ax_vol.set_title("Volume z = 0")
+    ax_vol.axis("off")
 
-    for z in range(vol.shape[0] - 1, 0, -1):
-        img.set_data(vol[z])
-        ax.set_title(f"z = {z}")
+    mask_img = ax_mask.imshow(mask[0], cmap="gray", vmin=0, vmax=1)
+    ax_mask.set_title("Mask z = 0")
+    ax_mask.axis("off")
+
+    # Animate slices in sync (include z=0)
+    for z in range(volume_hu.shape[0] - 1, -1, -1):
+        img.set_data(volume_hu[z])
+        ax_vol.set_title(f"Volume z = {z}")
+
+        # Update mask (ensure same indexing)
+        if z < mask.shape[0]:
+            mask_img.set_data(mask[z])
+            ax_mask.set_title(f"Mask z = {z}")
+
         fig.canvas.draw_idle()
         plt.pause(0.08)
 
-
     plt.ioff()
     plt.show()
+
+
+if __name__ == "__main__":
+    # show_mask()
+    show_aligned_both()

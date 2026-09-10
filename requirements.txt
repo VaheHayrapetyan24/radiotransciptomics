@@ -25,5 +25,5 @@ pyradiomics>=3.0.1
 
 # Required for CT imaging pipeline (python precompute_patches.py)
 # Uncomment when ready to use imaging data:
-# pydicom>=2.4.0
+pydicom>=2.4.0
 statsmodels==0.14.6
