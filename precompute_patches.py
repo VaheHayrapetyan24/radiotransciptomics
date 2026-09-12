@@ -92,7 +92,7 @@ def main():
     dcfg = cfg.get("data", {})
 
     dicom_root = icfg.get("dicom_root", "")
-    coords_csv = "data/aim_nodule_coords.csv"
+    coords_csv = icfg.get("coords_csv", "data/aim_nodule_coords.csv")
     patch_cache = icfg.get("patch_cache_dir", "data/ct_patches")
     patch_size = icfg.get("patch_size", 64)
     ct_feat_path = dcfg.get(

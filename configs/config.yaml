@@ -133,7 +133,8 @@ imaging:
   # Run: python precompute_patches.py   to populate this folder before training.
   # (Nodule coordinates are in data/aim_nodule_coords.csv — no AIM XMLs needed)
   patch_cache_dir: "data/ct_patches"   # created automatically during precompute
-
+  coords_csv: "data/aim_nodule_coords.csv"  # CSV with nodule coordinates (x,y,z) in DICOM space
+  radiomics_csv: "data/radiomics_features_new.csv"  # semantic + clinical features for each patient
   patch_size: 64             # cubic patch side length in voxels — change and re-run precompute_patches.py to update
   hu_window_centre: -600     # lung window centre (HU)
   hu_window_width:  1500     # lung window width  (HU)

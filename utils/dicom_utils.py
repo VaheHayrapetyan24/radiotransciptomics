@@ -155,18 +155,21 @@ def _find_series_dir_for_patient(
 # Mask folder finder
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _find_mask_file(patient_dir: Path) -> Tuple[Optional[Path], Optional[str]]:
+def _find_mask_file(patient_dir: Path, series_dir: Path) -> Tuple[Optional[Path], Optional[str]]:
     """
-    Search patient_dir recursively for a segmentation mask folder.
+    First try to find the mask folder in the same study as the CT series.
+
+    Then search patient_dir recursively for a segmentation mask folder.
     Returns (path_to_1-1.dcm, mask_type) or (None, None).
 
     mask_type is one of:
         "3d_slicer"  — same number of slices as the CT
         "epad_dso"   — covers only the tumor z-range
     """
-    for study_dir in sorted(patient_dir.iterdir()):
+
+    def _check_study_dir(study_dir: Path) -> Tuple[Optional[Path], Optional[str]]:
         if not study_dir.is_dir():
-            continue
+            return None, None
         for sub in sorted(study_dir.iterdir()):
             if not sub.is_dir():
                 continue
@@ -183,6 +186,17 @@ def _find_mask_file(patient_dir: Path) -> Tuple[Optional[Path], Optional[str]]:
                 candidate = sub / "1-1.dcm"
                 if candidate.exists():
                     return candidate, "scout"
+        return None, None
+
+    series_root = Path(series_dir / "..")
+    mask_file, mask_type = _check_study_dir(series_root)
+    if mask_file is not None:
+        return mask_file, mask_type
+
+    for study_dir in sorted(patient_dir.iterdir()):
+        mask_file, mask_type = _check_study_dir(study_dir)
+        if mask_file is not None:
+            return mask_file, mask_type
 
     return None, None
 
@@ -430,7 +444,7 @@ def get_volume_and_mask_full_aligned(
 
     override_dir = None
     if pid in MISSING_CT_MAP:
-        override_dir = MISSING_CT_MAP[pid]
+        override_dir = Path(MISSING_CT_MAP[pid])
 
     if override_dir and override_dir.exists() and override_dir.is_dir():
         # override_dir = patient_dir / MISSING_CT_MAP[pid]
@@ -458,7 +472,7 @@ def get_volume_and_mask_full_aligned(
     print(f"  CT volume  : {S} slices × {H}×{W} px")
 
     # ── Find mask ─────────────────────────────────────────────────────────────
-    mask_file, mask_type = _find_mask_file(patient_dir)
+    mask_file, mask_type = _find_mask_file(patient_dir, series_dir)
 
     if mask_file is None:
         print("  [NO MASK] No segmentation folder found — using zeros CT + ones mask")

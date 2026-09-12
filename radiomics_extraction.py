@@ -1,10 +1,13 @@
+import os
 from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-import pandas as pd
 
 import numpy as np
+import pandas as pd
 import SimpleITK as sitk
 from radiomics import featureextractor
+from tqdm import tqdm
 from radiomics.firstorder import RadiomicsFirstOrder
 from radiomics.glcm import RadiomicsGLCM
 from radiomics.glrlm import RadiomicsGLRLM
@@ -13,7 +16,12 @@ from radiomics.ngtdm import RadiomicsNGTDM
 from radiomics.shape import RadiomicsShape
 from typing_extensions import OrderedDict
 
-from utils.dicom_utils import Spacing, build_aim_coord_map, get_volume_and_mask_full_aligned
+from train import load_config
+from utils.dicom_utils import (
+    Spacing,
+    build_aim_coord_map,
+    get_volume_and_mask_full_aligned,
+)
 
 
 def numpy_to_sitk(arr, spacing=Spacing(1.0, 1.0, 1.0)):
@@ -87,39 +95,213 @@ def extract_all_features(volume_hu: np.ndarray, mask: np.ndarray, spacing: Spaci
         names = np.array(names)
         values =  np.array(values, dtype=float).flatten()
 
-        df = pd.DataFrame([values], columns=names)
+        df = pd.DataFrame([values], columns=[f"{feature_class.__name__}_{n}" for n in names])
 
         feature_dfs.append(df)
 
     return pd.concat(feature_dfs, axis=1)
 
+def _extract_single_patient_features(patient_id: str, coords_csv: str, dicom_root: str) -> tuple[str, pd.DataFrame]:
+    coord_map = build_aim_coord_map(coords_csv)
+    volume_hu, mask, spacing = get_volume_and_mask_full_aligned(patient_id, dicom_root, coord_map)
+    feature_df = extract_all_features(volume_hu, mask, spacing)
+    feature_df.insert(0, "Case ID", patient_id)
+    return patient_id, feature_df
+
+
 def extract_radiomics_features_for_patients(
         patient_ids: list[str], 
         coords_csv: str,
-        dicom_root: str
-    ) -> pd.DataFrame:
-    coord_map = build_aim_coord_map(coords_csv)
-
-    volumes_and_masks = [get_volume_and_mask_full_aligned(patient_id, dicom_root, coord_map) for patient_id in patient_ids]
+        dicom_root: str,
+        max_workers: int | None = None,
+    ) -> tuple[pd.DataFrame, list[str]]:
+    if max_workers is None:
+        max_workers = max(1, min(8, (os.cpu_count() or 8)))
 
     all_rows = []
-    
-    for patient_id, (volume_hu, mask, spacing) in zip(patient_ids, volumes_and_masks):
-        feature_dfs = []
-        for feature_class, feat_df in extract_all_features(volume_hu, mask, spacing):
-            feature_dfs.append(feat_df)
+    failed_patient_ids: list[str] = []
 
-        # combine all feature-class dfs (each 1 row) into one wide row
-        patient_row = pd.concat(feature_dfs, axis=1)
-        patient_row.insert(0, "Case ID", patient_id)
-        all_rows.append(patient_row)
+    with ProcessPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(_extract_single_patient_features, patient_id, coords_csv, dicom_root): patient_id
+            for patient_id in patient_ids
+        }
 
-    # stack all patients into one final dataframe
-    final_df = pd.concat(all_rows, axis=0, ignore_index=True)
+        for future in tqdm(as_completed(futures), total=len(futures), desc="Processing patients"):
+            patient_id = futures[future]
+            try:
+                _, feature_df = future.result()
+                all_rows.append(feature_df)
+            except Exception as exc:
+                failed_patient_ids.append(patient_id)
+                print(f"Failed to process {patient_id}: {exc}")
 
-    return final_df
+    if all_rows:
+        # Keep the union of all columns across patients so rows with missing
+        # feature values do not drop columns from the final dataframe.
+        final_df = pd.concat(all_rows, axis=0, ignore_index=True, sort=False)
+        final_df = final_df.loc[:, ~final_df.columns.duplicated()].copy()
+        final_df = final_df.fillna(np.nan)
+    else:
+        final_df = pd.DataFrame()
 
+    return final_df, failed_patient_ids
+
+
+patient_ids = [
+    "R01-003",
+    "R01-004",
+    "R01-005",
+    "R01-006",
+    "R01-007",
+    "R01-012",
+    "R01-013",
+    "R01-014",
+    "R01-015",
+    "R01-016",
+    "R01-017",
+    "R01-018",
+    "R01-021",
+    "R01-022",
+    "R01-023",
+    "R01-024",
+    "R01-026",
+    "R01-027",
+    "R01-028",
+    "R01-029",
+    "R01-031",
+    "R01-032",
+    "R01-033",
+    "R01-034",
+    "R01-035",
+    "R01-037",
+    "R01-038",
+    "R01-039",
+    "R01-040",
+    "R01-041",
+    "R01-042",
+    "R01-043",
+    "R01-046",
+    "R01-048",
+    "R01-049",
+    "R01-051",
+    "R01-052",
+    "R01-054",
+    "R01-055",
+    "R01-056",
+    "R01-057",
+    "R01-059",
+    "R01-060",
+    "R01-061",
+    "R01-062",
+    "R01-063",
+    "R01-064",
+    "R01-065",
+    "R01-066",
+    "R01-067",
+    "R01-068",
+    "R01-069",
+    "R01-071",
+    "R01-072",
+    "R01-073",
+    "R01-076",
+    "R01-077",
+    "R01-078",
+    "R01-079",
+    "R01-080",
+    "R01-081",
+    "R01-083",
+    "R01-084",
+    "R01-089",
+    "R01-091",
+    "R01-093",
+    "R01-094",
+    "R01-096",
+    "R01-097",
+    "R01-098",
+    "R01-099",
+    "R01-100",
+    "R01-101",
+    "R01-102",
+    "R01-103",
+    "R01-104",
+    "R01-105",
+    "R01-106",
+    "R01-107",
+    "R01-108",
+    "R01-109",
+    "R01-110",
+    "R01-111",
+    "R01-112",
+    "R01-113",
+    "R01-114",
+    "R01-115",
+    "R01-116",
+    "R01-117",
+    "R01-118",
+    "R01-119",
+    "R01-120",
+    "R01-121",
+    "R01-122",
+    "R01-123",
+    "R01-124",
+    "R01-125",
+    "R01-126",
+    "R01-127",
+    "R01-128",
+    "R01-129",
+    "R01-130",
+    "R01-131",
+    "R01-132",
+    "R01-133",
+    "R01-134",
+    "R01-135",
+    "R01-136",
+    "R01-137",
+    "R01-138",
+    "R01-139",
+    "R01-140",
+    "R01-141",
+    "R01-142",
+    "R01-144",
+    "R01-145",
+    "R01-146"
+]
+# failed ones
+# patient_ids = [
+# "R01-027",
+# "R01-028",
+# "R01-046",
+# "R01-057",
+# "R01-062",
+# "R01-071",
+# "R01-116",
+# ]
 
 if __name__ == "__main__":
-    patch_path = Path("data/ct_patches/R01-003.npy")
-    extract_radiomics_features_for_patch(patch_path)
+    cfg = load_config("configs/config.yaml")
+
+    icfg = cfg.get("imaging", {})
+
+
+    coords_csv = icfg.get("coords_csv", "data/aim_nodule_coords.csv")
+    dicom_root = icfg.get("dicom_root", "")
+    csv_path = icfg.get("radiomics_csv", "data/radiomics_features.csv")
+
+    df, failed_patient_ids = extract_radiomics_features_for_patients(
+        patient_ids=patient_ids,
+        coords_csv=coords_csv,
+        dicom_root=dicom_root,
+    )
+
+    if failed_patient_ids:
+        print("Failed patient IDs:")
+        for patient_id in failed_patient_ids:
+            print(patient_id)
+
+    if csv_path:
+        df.to_csv(csv_path, index=False)
+        print(f"Saved radiomics dataframe to {csv_path}")
+    else:
+        print("No CSV path provided. DataFrame created in memory only.")
+    

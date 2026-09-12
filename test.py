@@ -51,7 +51,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 patient_ids = [
-    "R01-003", 
+    "R01-023", 
     # "R01-004"
 ]
 
@@ -120,7 +120,7 @@ def get_volumes_of_patients(patient_ids: list[str]) -> list[tuple[np.ndarray, np
 
 
 def show_aligned_both():
-    volume_hu, mask, spacing = get_volumes_of_patients()
+    volume_hu, mask, spacing = get_volumes_of_patients(["R01-023"])[0]
 
     plt.ion()
     fig, (ax_vol, ax_mask) = plt.subplots(1, 2, figsize=(12, 6))
@@ -144,7 +144,7 @@ def show_aligned_both():
             ax_mask.set_title(f"Mask z = {z}")
 
         fig.canvas.draw_idle()
-        plt.pause(0.08)
+        plt.pause(0.01)
 
     plt.ioff()
     plt.show()
@@ -216,4 +216,5 @@ def extract_radiomics() -> pd.DataFrame:
 
 if __name__ == "__main__":
     # show_mask()
-    extract_radiomics()
+    # extract_radiomics()
+    show_aligned_both()
