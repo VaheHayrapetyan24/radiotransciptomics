@@ -1,11 +1,19 @@
+from collections.abc import Iterator
 from pathlib import Path
-from typing_extensions import OrderedDict
+import pandas as pd
 
 import numpy as np
 import SimpleITK as sitk
 from radiomics import featureextractor
+from radiomics.firstorder import RadiomicsFirstOrder
+from radiomics.glcm import RadiomicsGLCM
+from radiomics.glrlm import RadiomicsGLRLM
+from radiomics.glszm import RadiomicsGLSZM
+from radiomics.ngtdm import RadiomicsNGTDM
+from radiomics.shape import RadiomicsShape
+from typing_extensions import OrderedDict
 
-from utils.dicom_utils import Spacing
+from utils.dicom_utils import Spacing, build_aim_coord_map, get_volume_and_mask_full_aligned
 
 
 def numpy_to_sitk(arr, spacing=Spacing(1.0, 1.0, 1.0)):
@@ -63,6 +71,53 @@ def extract_radiomics_features(
     result = extractor.execute(ct_sitk, mask_sitk)
 
     return result
+
+
+def extract_all_features(volume_hu: np.ndarray, mask: np.ndarray, spacing: Spacing) -> pd.DataFrame:
+    volume_sitk = numpy_to_sitk(volume_hu, spacing)
+    mask_sitk = numpy_to_sitk(mask, spacing)
+
+
+    feature_dfs = []
+    for feature_class in [RadiomicsFirstOrder, RadiomicsGLCM, RadiomicsGLRLM, RadiomicsGLSZM, RadiomicsNGTDM, RadiomicsShape]:
+        feature_extractor = feature_class(volume_sitk, mask_sitk)
+        feature_extractor.enableAllFeatures()
+        names, values = zip(*feature_extractor.execute().items())
+
+        names = np.array(names)
+        values =  np.array(values, dtype=float).flatten()
+
+        df = pd.DataFrame([values], columns=names)
+
+        feature_dfs.append(df)
+
+    return pd.concat(feature_dfs, axis=1)
+
+def extract_radiomics_features_for_patients(
+        patient_ids: list[str], 
+        coords_csv: str,
+        dicom_root: str
+    ) -> pd.DataFrame:
+    coord_map = build_aim_coord_map(coords_csv)
+
+    volumes_and_masks = [get_volume_and_mask_full_aligned(patient_id, dicom_root, coord_map) for patient_id in patient_ids]
+
+    all_rows = []
+    
+    for patient_id, (volume_hu, mask, spacing) in zip(patient_ids, volumes_and_masks):
+        feature_dfs = []
+        for feature_class, feat_df in extract_all_features(volume_hu, mask, spacing):
+            feature_dfs.append(feat_df)
+
+        # combine all feature-class dfs (each 1 row) into one wide row
+        patient_row = pd.concat(feature_dfs, axis=1)
+        patient_row.insert(0, "Case ID", patient_id)
+        all_rows.append(patient_row)
+
+    # stack all patients into one final dataframe
+    final_df = pd.concat(all_rows, axis=0, ignore_index=True)
+
+    return final_df
 
 
 if __name__ == "__main__":
