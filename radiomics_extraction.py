@@ -76,6 +76,7 @@ def extract_radiomics_features(
     mask_sitk = numpy_to_sitk(mask, spacing)
 
     extractor = featureextractor.RadiomicsFeatureExtractor()
+    # extractor.settings["voxelArrayShift"] = 2000
     result = extractor.execute(ct_sitk, mask_sitk)
 
     return result
@@ -85,15 +86,20 @@ def extract_all_features(volume_hu: np.ndarray, mask: np.ndarray, spacing: Spaci
     volume_sitk = numpy_to_sitk(volume_hu, spacing)
     mask_sitk = numpy_to_sitk(mask, spacing)
 
-
     feature_dfs = []
     for feature_class in [RadiomicsFirstOrder, RadiomicsGLCM, RadiomicsGLRLM, RadiomicsGLSZM, RadiomicsNGTDM, RadiomicsShape]:
-        feature_extractor = feature_class(volume_sitk, mask_sitk)
+        
+        if feature_class == RadiomicsFirstOrder:
+            feature_extractor = feature_class(volume_sitk, mask_sitk, voxelArrayShift=2000)
+        else:
+            feature_extractor = feature_class(volume_sitk, mask_sitk)
         feature_extractor.enableAllFeatures()
+
+        # print(feature_extractor.voxelArrayShift)
         names, values = zip(*feature_extractor.execute().items())
 
         names = np.array(names)
-        values =  np.array(values, dtype=float).flatten()
+        values = np.array(values, dtype=float).flatten()
 
         df = pd.DataFrame([values], columns=[f"{feature_class.__name__}_{n}" for n in names])
 
@@ -146,6 +152,94 @@ def extract_radiomics_features_for_patients(
         final_df = pd.DataFrame()
 
     return final_df, failed_patient_ids
+
+
+def create_radiomics_features_csv():
+    cfg = load_config("configs/config.yaml")
+
+    icfg = cfg.get("imaging", {})
+
+
+    coords_csv = icfg.get("coords_csv", "data/aim_nodule_coords.csv")
+    dicom_root = icfg.get("dicom_root", "")
+    csv_path = icfg.get("radiomics_csv", "data/radiomics_features.csv")
+
+    df, failed_patient_ids = extract_radiomics_features_for_patients(
+        patient_ids=patient_ids,
+        coords_csv=coords_csv,
+        dicom_root=dicom_root,
+    )
+
+    if failed_patient_ids:
+        print("Failed patient IDs:")
+        for patient_id in failed_patient_ids:
+            print(patient_id)
+
+    if csv_path:
+        df.to_csv(csv_path, index=False)
+        print(f"Saved radiomics dataframe to {csv_path}")
+    else:
+        print("No CSV path provided. DataFrame created in memory only.")
+
+def normalize_radiomics_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Normalize radiomics features for input to a transformer model.
+
+    Strategy per feature column:
+      - Non-negative columns (e.g. Energy, RMS, most Shape features):
+        log1p transform (log(1+x)) to tame heavy right-skew/large dynamic
+        range, then z-score.
+      - Columns containing negative values (e.g. Skewness, GLCM_Correlation,
+        ClusterShade): arcsinh transform, which behaves like log for large
+        |x| but is smooth through zero and defined for negatives, then
+        z-score.
+
+    The positive/negative decision is made once per column across the whole
+    dataset (not per row/case) — a feature is only "non-negative" if every
+    case has a non-negative value for it.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame containing radiomics features (+ "Case ID" column).
+
+    Returns
+    -------
+    pd.DataFrame
+        Normalized DataFrame with the "Case ID" column restored as the first
+        column.
+    """
+    case_ids = df["Case ID"]
+    feature_columns = [col for col in df.columns if col != "Case ID"]
+    feature_df = df[feature_columns].astype(float)
+
+    transformed = pd.DataFrame(index=feature_df.index)
+
+    for col in feature_columns:
+        values = feature_df[col]
+
+        if (values >= 0).all():
+            # log1p: safe at 0, compresses large positive skew/dynamic range
+            transformed[col] = np.log1p(values)
+        else:
+            # arcsinh: signed analogue of log, smooth through zero,
+            # no arbitrary shift needed
+            transformed[col] = np.arcsinh(values)
+
+    # z-score after the variance-stabilizing transform
+    std = transformed.std()
+    zero_var_cols = std[std == 0].index.tolist()
+    if zero_var_cols:
+        # constant columns (e.g. a Shape feature identical across cases)
+        # would divide by zero — leave them at 0 rather than NaN
+        transformed[zero_var_cols] = 0.0
+        std = std.replace(0, 1)
+
+    normalized_df = (transformed - transformed.mean()) / std
+
+    normalized_df.insert(0, "Case ID", case_ids.to_numpy())
+
+    return normalized_df
 
 
 patient_ids = [
@@ -278,30 +372,19 @@ patient_ids = [
 # "R01-116",
 # ]
 
+
+
 if __name__ == "__main__":
+    # create_radiomics_features_csv()
     cfg = load_config("configs/config.yaml")
 
     icfg = cfg.get("imaging", {})
+    csv_path = icfg.get("radiomics_csv", "data/radiomics_features_new.csv")
 
+    raw_csv = pd.read_csv(csv_path)
+    normalized_df = normalize_radiomics_dataframe(raw_csv)
+    normalized_csv_path = icfg.get("normalized_radiomics_csv", "data/radiomics_features_normalized.csv")
 
-    coords_csv = icfg.get("coords_csv", "data/aim_nodule_coords.csv")
-    dicom_root = icfg.get("dicom_root", "")
-    csv_path = icfg.get("radiomics_csv", "data/radiomics_features.csv")
+    normalized_df.to_csv(normalized_csv_path, index=False)
 
-    df, failed_patient_ids = extract_radiomics_features_for_patients(
-        patient_ids=patient_ids,
-        coords_csv=coords_csv,
-        dicom_root=dicom_root,
-    )
-
-    if failed_patient_ids:
-        print("Failed patient IDs:")
-        for patient_id in failed_patient_ids:
-            print(patient_id)
-
-    if csv_path:
-        df.to_csv(csv_path, index=False)
-        print(f"Saved radiomics dataframe to {csv_path}")
-    else:
-        print("No CSV path provided. DataFrame created in memory only.")
     
