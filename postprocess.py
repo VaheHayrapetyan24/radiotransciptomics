@@ -25,6 +25,15 @@ def postprocess(
     postprocess_dir = directory / "postprocessed"
     postprocess_dir.mkdir(parents=True, exist_ok=True)
 
+
+
+    print("post process ──────────────────────────────────────────────")
+    print(f"output_dir={postprocess_dir}")
+    print(f"preds_np.shape={preds_np.shape}, preds_np.size={preds_np.size}, preds_np.empty={preds_np.size == 0}")
+    print(f"targets_np.shape={targets_np.shape}, targets_np.size={targets_np.size}, targets_np.empty={targets_np.size == 0}")
+    print(f"sample_ids.shape={preds_and_targets_pd.index.to_numpy().shape}, sample_ids.size={preds_and_targets_pd.index.to_numpy().size}, sample_ids.empty={preds_and_targets_pd.index.to_numpy().size == 0}")
+    print(f"gene_names_count={len(significant_only.index.tolist())}")
+
     _, _, test_metrics_significant = save_model_metrics(
         output_dir=postprocess_dir,
         preds_np = preds_np,

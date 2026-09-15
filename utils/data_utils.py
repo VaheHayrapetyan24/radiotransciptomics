@@ -236,6 +236,16 @@ def load_ct_features(
 
     return df[semantic_cols], semantic_cols
 
+def load_radiomic_features(
+    radiomic_features_path: str,
+    patient_id_col: str = "Case ID",
+) -> pd.DataFrame:
+    logger.info(f"Loading radiomic features from {radiomic_features_path}")
+    df = pd.read_csv(radiomic_features_path)
+    df = df.set_index(patient_id_col)
+
+    return df
+
 
 def _find_patient_id_col(df: pd.DataFrame, preferred: str) -> str:
     """Find the patient ID column, trying common names."""
@@ -287,6 +297,7 @@ def select_hvg(
 
 def load_and_preprocess(
     ct_features_path:  str,
+    radiomic_features_path: str,
     rnaseq_path:       str,
     # accept both spellings used in train.py / config
     patient_id_col:    str   = "Case ID",
@@ -331,45 +342,53 @@ def load_and_preprocess(
 
     # ── Load CT semantic features ─────────────────────────────────────────────
     ct_df, semantic_cols = load_ct_features(ct_features_path, patient_id_col)
+    radiomics_df = load_radiomic_features(radiomic_features_path, patient_id_col)
+
+    merged_df = ct_df.join(radiomics_df, how='inner')
+
+    if len(merged_df) != len(ct_df):
+        logger.warning(f"Some patients in CT features are missing in radiomic features. "
+                       f"CT: {len(ct_df)}, Radiomics: {len(radiomics_df)}, Merged: {len(merged_df)}")
 
     # ── Align on patient ID ───────────────────────────────────────────────────
-    common_ids = sorted(set(ct_df.index) & set(rna_df.index))
+    common_ids = sorted(set(ct_df.index) & set(rna_df.index) & set(radiomics_df.index))
     logger.info(f"Aligned patients: {len(common_ids)} "
-                f"(CT had {len(ct_df)}, RNA-Seq had {len(rna_df)})")
+                f"(CT had {len(ct_df)}, RNA-Seq had {len(rna_df)}, Radiomics had {len(radiomics_df)})")
 
     if len(common_ids) == 0:
         raise ValueError(
             "No overlapping patient IDs found between CT features and RNA-Seq.\n"
             f"CT index sample: {list(ct_df.index[:5])}\n"
-            f"RNA-Seq index sample: {list(rna_df.index[:5])}"
+            f"RNA-Seq index sample: {list(rna_df.index[:5])}\n"
+            f"Radiomics index sample: {list(radiomics_df.index[:5])}"
         )
 
-    ct_df  = ct_df.loc[common_ids]
+    merged_df = merged_df.loc[common_ids]
     rna_df = rna_df.loc[common_ids]
 
     # ── HVG selection ─────────────────────────────────────────────────────────
     n_hvg_actual = min(n_hvg, len(rna_df.columns))
     rna_df, gene_names = select_hvg(rna_df, n_hvg_actual)
 
-    radiomic_names = list(ct_df.columns)
+    radiomic_names = list(merged_df.columns)
     sample_ids     = list(common_ids)
 
     # ── Convert to numpy ──────────────────────────────────────────────────────
-    ct_arr  = ct_df.values.astype(np.float32)
+    merged_arr  = merged_df.values.astype(np.float32)
     rna_arr = rna_df.values.astype(np.float32)
 
     # ── Drop rows with NaN in CT features ────────────────────────────────────
-    nan_mask = ~np.isnan(ct_arr).any(axis=1)
+    nan_mask = ~np.isnan(merged_arr).any(axis=1)
     if nan_mask.sum() < len(sample_ids):
         n_dropped = len(sample_ids) - nan_mask.sum()
         dropped = [s for s, m in zip(sample_ids, nan_mask) if not m]
         logger.warning(f"Dropping {n_dropped} samples with NaN CT features: {dropped}")
-        ct_arr     = ct_arr[nan_mask]
+        merged_arr     = merged_arr[nan_mask]
         rna_arr    = rna_arr[nan_mask]
         sample_ids = [s for s, m in zip(sample_ids, nan_mask) if m]
 
     logger.info(f"Final dataset: {len(sample_ids)} samples | "
-                f"{ct_arr.shape[1]} CT features | "
+                f"{merged_arr.shape[1]} CT features | "
                 f"{rna_arr.shape[1]} genes")
 
     # ── Train / Val / Test split ──────────────────────────────────────────────
@@ -390,13 +409,13 @@ def load_and_preprocess(
     ct_sc  = get_scaler(radiomic_scaler)
     rna_sc = get_scaler(rnaseq_scaler)
 
-    ct_train  = ct_sc.fit_transform(ct_arr[idx_train])
+    ct_train  = ct_sc.fit_transform(merged_arr[idx_train])
     rna_train = rna_sc.fit_transform(rna_arr[idx_train])
 
-    ct_val    = ct_sc.transform(ct_arr[idx_val])
+    ct_val    = ct_sc.transform(merged_arr[idx_val])
     rna_val   = rna_sc.transform(rna_arr[idx_val])
 
-    ct_test   = ct_sc.transform(ct_arr[idx_test])
+    ct_test   = ct_sc.transform(merged_arr[idx_test])
     rna_test  = rna_sc.transform(rna_arr[idx_test])
 
     # ── Build Dataset objects ─────────────────────────────────────────────────
@@ -415,7 +434,7 @@ def load_and_preprocess(
         "radiomic_scaler": ct_sc,
         "rnaseq_scaler":   rna_sc,
         "n_samples":       len(sample_ids),
-        "n_radiomic":      ct_arr.shape[1],
+        "n_radiomic":      merged_arr.shape[1],
         "n_genes":         rna_arr.shape[1],
         "sample_ids":      sample_ids,
     }

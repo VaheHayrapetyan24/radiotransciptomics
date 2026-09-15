@@ -156,9 +156,9 @@ def main():
     logger.info(f"Device: {device} | Seed: {seed}")
 
     # ── Pipeline mode banner ─────────────────────────────────────────────────
-    icfg_check = cfg.get("imaging", {})
+    icfg_cfg = cfg.get("imaging", {})
     mcfg_check = cfg.get("model", {})
-    _img_en = icfg_check.get("enabled", False)
+    _img_en = icfg_cfg.get("enabled", False)
     _use_enc = mcfg_check.get("use_image_encoder", False)
     if _img_en and _use_enc:
         logger.info(
@@ -186,6 +186,7 @@ def main():
 
     train_ds, val_ds, test_ds, meta = load_and_preprocess(
         ct_features_path=dcfg["ct_features_path"],
+        radiomic_features_path=icfg_cfg["radiomics_csv"],
         rnaseq_path=dcfg["rnaseq_path"],
         sample_id_col=dcfg.get("sample_id_col", "sample_id"),
         radiomic_scaler=dcfg.get("radiomic_scaler", "robust"),
