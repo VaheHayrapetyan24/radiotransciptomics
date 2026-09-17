@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 44
+  seed: 45
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -17,7 +17,7 @@ data:
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 2000 # top N highly variable genes for output target (max 22126)
+  n_hvg: 1000 # top N highly variable genes for output target (max 22126)
   use_pca_output: false # if true, compress RNA-Seq with PCA first
   pca_components: 64 # used only if use_pca_output: true
 
@@ -239,13 +239,13 @@ model:
   dim_feedforward: 512
   dropout: 0.15 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"
-  output_dim: 2000 # matches n_hvg
+  output_dim: 1000 # matches n_hvg
 
   # Positional encoding
   pos_encoding: "learned" # "learned" | "sinusoidal"
 
   # Gene decoder tokens: each gene (or gene group) is a learnable query token
-  n_gene_tokens: 2000 # matches output_dim; one token per target gene
+  n_gene_tokens: 1000 # matches output_dim; one token per target gene
 
   # CT image encoder (3D CNN) — enabled via imaging.enabled above
   use_image_encoder: true # mirrors imaging.enabled

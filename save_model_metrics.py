@@ -13,6 +13,23 @@ logging.basicConfig(
 )
 logger = logging.getLogger("save_model_metrics")
 
+def get_per_gene_metrics(
+        preds_np: np.ndarray,
+        targets_np: np.ndarray, 
+        meta: dict,
+    ) -> tuple[pd.DataFrame, dict]:
+    test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
+    
+    per_gene_df = pd.DataFrame(
+        {
+            "gene": meta["gene_names"],
+            "pearson_r": test_metrics["per_gene_pearson"],
+            "spearman_r": test_metrics["per_gene_spearman"],
+            "r2": test_metrics["per_gene_r2"],
+        }
+    )
+
+    return per_gene_df, test_metrics
 
 def save_model_metrics(
     output_dir: Path,
@@ -23,20 +40,16 @@ def save_model_metrics(
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    test_metrics = compute_metrics(preds_np, targets_np, meta["gene_names"])
 
     # ── Per-gene metrics CSV ─────────────────────────────────────────────────────────
     per_gene_csv = output_dir / "per_gene_metrics.csv"
 
-    gene_names = meta["gene_names"]  # list of G gene names
-    per_gene_df = pd.DataFrame(
-        {
-            "gene": gene_names,
-            "pearson_r": test_metrics["per_gene_pearson"],
-            "spearman_r": test_metrics["per_gene_spearman"],
-            "r2": test_metrics["per_gene_r2"],
-        }
+    per_gene_df, test_metrics = get_per_gene_metrics(
+        preds_np=preds_np,
+        targets_np=targets_np,
+        meta=meta,
     )
+
     # Sort by Pearson r descending so best-predicted genes are at the top
     per_gene_df = per_gene_df.sort_values("pearson_r", ascending=False).reset_index(
         drop=True

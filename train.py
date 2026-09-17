@@ -34,7 +34,7 @@ import torch
 import yaml
 
 from postprocess import postprocess
-from save_model_metrics import save_model_metrics
+from save_model_metrics import get_per_gene_metrics, save_model_metrics
 from utils.losses import RadiogenomicsLoss
 
 # ── Add project root to path ──────────────────────────────────────────────────
@@ -372,10 +372,20 @@ def main():
         meta=meta,
     )
 
+    rng = np.random.default_rng(seed+13)
+    perm = rng.permutation(targets_np.shape[0])   # one permutation of patient rows
+    targets_shuffled = targets_np[perm] 
+
+    per_gene_shuffled, _ = get_per_gene_metrics(
+        preds_np=preds_np,
+        targets_np=targets_shuffled,
+        meta=meta,
+    )
+
     # p value computation
     trained_per_gene_df["p_value"] = trained_per_gene_df.apply(
         lambda row: (
-            (untrained_per_gene_df["pearson_r"] >= row["pearson_r"]).sum()
+            (per_gene_shuffled["pearson_r"] >= row["pearson_r"]).sum()
             / len(untrained_per_gene_df)
         ),
         axis=1,
