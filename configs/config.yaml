@@ -33,6 +33,7 @@ tokenizer:
   feature_groups:
     # ── Clinical / genomic covariates ────────────────────────────────────────
     - name: "clinical_demographics"
+      enabled: false
       keywords: ["age", "gender", "smoking"]
 
     - name: "clinical_pathology"
@@ -96,6 +97,7 @@ tokenizer:
 
     # ── Internal nodule features + emphysema/fibrosis ─────────────────────────
     - name: "internal_emphysema"
+      enabled: false
       keywords:
         [
           "necrosis",
@@ -108,6 +110,7 @@ tokenizer:
         ]
 
     - name: "radiomics_firstorder"
+      enabled: false
       keywords:
         [
           "RadiomicsFirstOrder_10Percentile",
@@ -130,6 +133,7 @@ tokenizer:
           "RadiomicsFirstOrder_Variance",
         ]
     - name: "radiomics_glcm"
+      enabled: false
       keywords:
         [
           "RadiomicsGLCM_Autocorrelation",
@@ -158,6 +162,7 @@ tokenizer:
           "RadiomicsGLCM_SumSquares",
         ]
     - name: "radiomics_glrlm"
+      enabled: false
       keywords:
         [
           "RadiomicsGLRLM_GrayLevelNonUniformity",
@@ -178,6 +183,7 @@ tokenizer:
           "RadiomicsGLRLM_ShortRunLowGrayLevelEmphasis",
         ]
     - name: "radiomics_glszm"
+      enabled: false
       keywords:
         [
           "RadiomicsGLSZM_GrayLevelNonUniformity",
@@ -198,6 +204,7 @@ tokenizer:
           "RadiomicsGLSZM_ZoneVariance",
         ]
     - name: "radiomics_ngtdm"
+      enabled: false
       keywords:
         [
           "RadiomicsNGTDM_Busyness",
@@ -207,6 +214,7 @@ tokenizer:
           "RadiomicsNGTDM_Strength",
         ]
     - name: "radiomics_shape"
+      enabled: false
       keywords:
         [
           "RadiomicsShape_Elongation",
@@ -226,6 +234,8 @@ tokenizer:
         ]
     # catch-all: any feature not matched above goes here
     - name: "other_features"
+      is_default: true
+      enabled: false
       keywords: []
 
   embed_dim: 256 # projection dim per token group — must match model.d_model
@@ -279,6 +289,7 @@ training:
 
 # ── Evaluation ────────────────────────────────────────────────────────────────
 evaluation:
+  null_hypothesis: "untrained" # "untrained" | "shuffled"
   metrics:
     [
       "mse",

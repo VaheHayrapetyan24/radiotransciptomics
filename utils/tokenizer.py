@@ -22,11 +22,9 @@ Transformer input format.
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Tuple
 
 import torch
-import torch.nn as nn
-
+from torch import nn
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Sinusoidal Positional Encoding
@@ -95,8 +93,8 @@ class RadiomicTokenizer(nn.Module):
 
     def __init__(
         self,
-        feature_names: List[str],
-        feature_groups: List[Dict],
+        feature_names: list[str],
+        feature_groups: list[dict],
         d_model: int = 256,
         pos_encoding: str = "learned",
         dropout: float = 0.1,
@@ -133,9 +131,9 @@ class RadiomicTokenizer(nn.Module):
 
     def _assign_groups(
         self,
-        feature_names: List[str],
-        feature_groups: List[Dict],
-    ) -> Tuple[List[List[int]], List[str]]:
+        feature_names: list[str],
+        feature_groups: list[dict],
+    ) -> tuple[list[list[int]], list[str]]:
         """
         Assigns column indices to groups based on keyword matching.
         The last group (semantic_morphology / catch-all) receives any unmatched features.
@@ -145,21 +143,33 @@ class RadiomicTokenizer(nn.Module):
         """
         n_groups = len(feature_groups)
         assigned = [False] * len(feature_names)
-        group_idx: List[List[int]] = [[] for _ in range(n_groups)]
+        group_idx: list[list[int]] = [[] for _ in range(n_groups)]
 
-        # Match all groups except the last (catch-all)
-        for g_idx, group in enumerate(feature_groups[:-1]):
+        default_group_idx = next(
+            (idx for idx, group in enumerate(feature_groups) if group.get("is_default", False)),
+            -1,
+        )
+
+        # Match all groups except the default/catch-all group.
+        for g_idx, group in enumerate(feature_groups):
+            if g_idx == default_group_idx:
+                continue
             keywords = group.get("keywords", [])
+            group_enabled = group.get("enabled", True)
             for f_idx, fname in enumerate(feature_names):
-                if not assigned[f_idx]:
-                    if any(kw.lower() in fname.lower() for kw in keywords):
+                if assigned[f_idx]:
+                    continue
+                if any(kw.lower() in fname.lower() for kw in keywords):
+                    assigned[f_idx] = True
+                    if group_enabled:
                         group_idx[g_idx].append(f_idx)
-                        assigned[f_idx] = True
 
-        # Catch-all: last group gets everything remaining
-        for f_idx, is_assigned in enumerate(assigned):
-            if not is_assigned:
-                group_idx[-1].append(f_idx)
+        # Catch-all: the group flagged with is_default=True gets everything remaining.
+        if default_group_idx >= 0 and feature_groups[default_group_idx].get("enabled", True):
+            for f_idx, is_assigned in enumerate(assigned):
+                if is_assigned:
+                    continue
+                group_idx[default_group_idx].append(f_idx)
 
         # Remove empty groups
         non_empty = [(idx, grp["name"]) for idx, grp in zip(group_idx, feature_groups)
@@ -176,7 +186,7 @@ class RadiomicTokenizer(nn.Module):
         x : (B, F_ct) — flat radiomic feature vector (pre-scaled)
         Returns: (B, T, d_model) — sequence of token embeddings
         """
-        B = x.size(0)
+        # B = x.size(0)
         tokens = []
 
         for i, (indices, proj) in enumerate(zip(self.group_indices, self.projections)):
@@ -197,7 +207,7 @@ class RadiomicTokenizer(nn.Module):
 
         return token_seq                          # (B, T, d_model)
 
-    def get_group_info(self) -> List[Dict]:
+    def get_group_info(self) -> list[dict]:
         """Returns group metadata for interpretability reporting."""
         return [
             {

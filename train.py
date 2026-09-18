@@ -120,7 +120,6 @@ def build_model(
     return model
 
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
@@ -372,9 +371,9 @@ def main():
         meta=meta,
     )
 
-    rng = np.random.default_rng(seed+13)
-    perm = rng.permutation(targets_np.shape[0])   # one permutation of patient rows
-    targets_shuffled = targets_np[perm] 
+    rng = np.random.default_rng(seed + 13)
+    perm = rng.permutation(targets_np.shape[0])  # one permutation of patient rows
+    targets_shuffled = targets_np[perm]
 
     per_gene_shuffled, _ = get_per_gene_metrics(
         preds_np=preds_np,
@@ -382,16 +381,20 @@ def main():
         meta=meta,
     )
 
+    null_hypothesis = (
+        untrained_per_gene_df
+        if cfg["evaluation"]["null_hypothesis"] == "untrained"
+        else per_gene_shuffled
+    )
+
     # p value computation
     trained_per_gene_df["p_value"] = trained_per_gene_df.apply(
         lambda row: (
-            (per_gene_shuffled["pearson_r"] >= row["pearson_r"]).sum()
-            / len(untrained_per_gene_df)
+            (null_hypothesis["pearson_r"] >= row["pearson_r"]).sum()
+            / len(null_hypothesis)
         ),
         axis=1,
     )
-
-    
 
     # holm-sidak correction
 
