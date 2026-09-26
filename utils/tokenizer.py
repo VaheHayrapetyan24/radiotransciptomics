@@ -110,6 +110,9 @@ class RadiomicTokenizer(nn.Module):
         )
         self.n_tokens = len(self.group_indices)
 
+        # print(f"  Group info: {self.get_group_info()}")
+
+
         # ── One projection module per group ───────────────────────────────────
         self.projections = nn.ModuleList([
             GroupProjection(len(indices), d_model, dropout)
@@ -150,6 +153,8 @@ class RadiomicTokenizer(nn.Module):
             -1,
         )
 
+        # print(f"default group is {default_group_idx}, {feature_groups[default_group_idx]}")
+
         # Match all groups except the default/catch-all group.
         for g_idx, group in enumerate(feature_groups):
             if g_idx == default_group_idx:
@@ -159,7 +164,7 @@ class RadiomicTokenizer(nn.Module):
             for f_idx, fname in enumerate(feature_names):
                 if assigned[f_idx]:
                     continue
-                if any(kw.lower() in fname.lower() for kw in keywords):
+                if any(kw.lower() == fname.lower() for kw in keywords):
                     assigned[f_idx] = True
                     if group_enabled:
                         group_idx[g_idx].append(f_idx)
@@ -171,11 +176,17 @@ class RadiomicTokenizer(nn.Module):
                     continue
                 group_idx[default_group_idx].append(f_idx)
 
+        # for idx, group in enumerate(feature_groups):
+        #     print(f"{group['name']} {[feature_names[id] for id in group_idx[idx]]}")
+
+        # print(f"groupssss {group_idx}")
         # Remove empty groups
         non_empty = [(idx, grp["name"]) for idx, grp in zip(group_idx, feature_groups)
                      if len(idx) > 0]
         final_indices = [item[0] for item in non_empty]
         final_names   = [item[1] for item in non_empty]
+
+        # print(f"Tokenizer: {final_indices} groups assigned from {feature_names} features:")
 
         return final_indices, final_names
 

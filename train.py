@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 import torch
 import yaml
+import shutil
 
 from postprocess import postprocess
 from save_model_metrics import get_per_gene_metrics, save_model_metrics
@@ -203,6 +204,7 @@ def main():
         f"Dataset: {meta['n_samples']} samples | "
         f"{meta['n_radiomic']} radiomic features | "
         f"{meta['n_genes']} target genes"
+        f"{meta['radiomic_names']} radiomic feature names | "
     )
 
     # ── Output directory ─────────────────────────────────────────────────────
@@ -210,6 +212,20 @@ def main():
 
     output_dir = Path(cfg["training"].get("output_dir", "outputs")) / f"run_{ts_int}"
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Save a copy of the config used for this run into the output directory
+    try:
+        cfg_path = Path(args.config)
+        dest_cfg = output_dir / cfg_path.name
+        if cfg_path.exists():
+            shutil.copy2(str(cfg_path), str(dest_cfg))
+        else:
+            # Fallback: dump the loaded config dict to a file
+            with open(dest_cfg, "w") as f:
+                yaml.safe_dump(cfg, f)
+        logger.info(f"Config saved → {dest_cfg}")
+    except Exception as e:
+        logger.warning(f"Could not save config to output dir: {e}")
 
     # ── Optional CT patch map ─────────────────────────────────────────────
     icfg = cfg.get("imaging", {})
