@@ -39,8 +39,9 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from pydicom import FileDataset
 from scipy.ndimage import zoom
-
+from collections.abc import Callable
 try:
     from data.missing_ct_map import MISSING_CT_MAP
 except ImportError:
@@ -214,17 +215,14 @@ class Spacing:
     def __repr__(self):
         return f"Spacing(x={self.x:.3f}, y={self.y:.3f}, z={self.z:.3f})"
 
-def _load_dicom_series(
+def load_dicom_series(
     series_dir: Path,
 ) -> tuple[np.ndarray | None, list | None, Spacing | None]:
     """
     Load all *.dcm in series_dir, sort by z-position, stack into (S, H, W) HU.
     Returns (volume_hu, sorted_slices, spacing) or (None, None, None).
     """
-    try:
-        import pydicom
-    except ImportError:
-        raise ImportError("pydicom is required.  pip install pydicom")
+    import pydicom
 
     dcm_files = sorted(series_dir.glob("*.dcm"))
     if not dcm_files:
@@ -272,45 +270,32 @@ def _load_dicom_series(
     return volume, slices, spacing
 
 
-def _load_mask_volume(
-    mask_file: Path,
-    ct_slices:  List,
-) -> Optional[np.ndarray]:
-    """
-    Load the segmentation mask from a single multi-frame DICOM (1-1.dcm).
-    Aligns mask frames to the CT volume by matching z-coordinates (mm).
+def read_mask_file(mask_file: Path) -> tuple[FileDataset | None, np.ndarray | None, list[float] | None]:
+    import pydicom
 
-    Returns a binary uint8 array of shape (S_ct, H, W) aligned to the CT,
-    where S_ct = number of CT slices.  Missing frames are left as 0.
-    """
-    try:
-        import pydicom
-    except ImportError:
-        raise ImportError("pydicom is required.  pip install pydicom")
 
     try:
         ds = pydicom.dcmread(str(mask_file))
     except Exception as e:
         logger.warning(f"Cannot read mask file {mask_file}: {e}")
-        return None
+        return None, None
 
-    # pixel_array for a multi-frame DCM is (n_frames, H, W)
     try:
-        raw = ds.pixel_array
+        pixel_array = ds.pixel_array
     except Exception as e:
-        logger.warning(f"Cannot read pixel data from {mask_file}: {e}")
-        return None
+            logger.warning(f"Cannot read pixel data from {mask_file}: {e}")
+            return None, None
 
-    if raw.ndim == 2:
-        raw = raw[np.newaxis]   # single-frame fallback
+    if pixel_array.ndim == 2:
+        pixel_array = pixel_array[np.newaxis]   # single-frame fallback 
 
-    n_frames, mH, mW = raw.shape
+    n_frames, _, _ = pixel_array.shape
 
-    # Build z-position list for the mask frames
-    # Try PerFrameFunctionalGroupsSequence first (enhanced DICOM)
+
     mask_z = []
     try:
         pfgs = ds.PerFrameFunctionalGroupsSequence
+        print(f"len pfgs {len(pfgs)}")
         for frame_item in pfgs:
             try:
                 z = float(frame_item.PlanePositionSequence[0].ImagePositionPatient[2])
@@ -329,8 +314,33 @@ def _load_mask_volume(
             mask_z = [z0 + i * spacing for i in range(n_frames)]
         except Exception:
             logger.warning(f"Cannot determine z-positions for mask {mask_file}")
-            return None
+            return None, None, None
 
+
+    return ds, pixel_array, mask_z
+
+
+def load_mask_volume(
+    ds_load: Callable[[str],FileDataset | None],
+    mask_file: Path,
+    ct_slices:  list,
+) -> np.ndarray | None:
+    """
+    Load the segmentation mask from a single multi-frame DICOM (1-1.dcm).
+    Aligns mask frames to the CT volume by matching z-coordinates (mm).
+
+    Returns a binary uint8 array of shape (S_ct, H, W) aligned to the CT,
+    where S_ct = number of CT slices.  Missing frames are left as 0.
+    """
+    ds, raw, mask_z = ds_load(mask_file)
+
+    if ds is None:
+        return None
+
+
+    _, mH, mW = raw.shape
+
+    print(f"mask z {mask_z}")
     # CT z-positions
     ct_z = []
     for slice_ds in ct_slices:
@@ -463,7 +473,7 @@ def get_volume_and_mask_full_aligned(
     print(f"  CT series  : {series_dir.name}")
 
     # ── Load CT volume ────────────────────────────────────────────────────────
-    volume_hu, ct_slices, spacing = _load_dicom_series(series_dir)
+    volume_hu, ct_slices, spacing = load_dicom_series(series_dir)
     if volume_hu is None:
         print("  [MISSING] Could not load CT DICOM series")
         return None
@@ -479,7 +489,7 @@ def get_volume_and_mask_full_aligned(
         return volume_hu, ct_slices, spacing
 
     print(f"  Mask type  : {mask_type}  ({mask_file})")
-    result = _load_mask_volume(mask_file, ct_slices)
+    result = load_mask_volume(read_mask_file, mask_file, ct_slices)
 
     if result is None:
         print("  [NO MASK] Could not load mask volume — using zeros CT + ones mask")
