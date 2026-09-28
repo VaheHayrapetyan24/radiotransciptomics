@@ -270,7 +270,7 @@ def load_dicom_series(
     return volume, slices, spacing
 
 
-def read_mask_file(mask_file: Path) -> tuple[FileDataset | None, np.ndarray | None, list[float] | None]:
+def read_mask_file(mask_file: Path, _: str) -> tuple[FileDataset | None, np.ndarray | None, list[float] | None]:
     import pydicom
 
 
@@ -324,6 +324,7 @@ def load_mask_volume(
     ds_load: Callable[[str],FileDataset | None],
     mask_file: Path,
     ct_slices:  list,
+    ct_folder: str = "",
 ) -> np.ndarray | None:
     """
     Load the segmentation mask from a single multi-frame DICOM (1-1.dcm).
@@ -332,7 +333,7 @@ def load_mask_volume(
     Returns a binary uint8 array of shape (S_ct, H, W) aligned to the CT,
     where S_ct = number of CT slices.  Missing frames are left as 0.
     """
-    ds, raw, mask_z = ds_load(mask_file)
+    ds, raw, mask_z = ds_load(mask_file, ct_folder)
 
     if ds is None:
         return None
@@ -340,7 +341,8 @@ def load_mask_volume(
 
     _, mH, mW = raw.shape
 
-    print(f"mask z {mask_z}")
+    # print(f"mask z {mask_z}")
+    # print(len(ct_slices))
     # CT z-positions
     ct_z = []
     for slice_ds in ct_slices:
@@ -403,12 +405,18 @@ def _get_tumor_bbox(
     r0, r1 = int(nz[1].min()), int(nz[1].max()) + 1
     c0, c1 = int(nz[2].min()), int(nz[2].max()) + 1
 
-    z0 = max(0, z0 - margin_voxels)
-    z1 = min(S, z1 + margin_voxels)
-    r0 = max(0, r0 - margin_voxels)
-    r1 = min(H, r1 + margin_voxels)
-    c0 = max(0, c0 - margin_voxels)
-    c1 = min(W, c1 + margin_voxels)
+    mx = max(z1 - z0, r1 - r0, c1 - c0)
+    zdiff = int((mx - z1 + z0) / 2)
+    rdiff = int((mx - r1 + r0) / 2)
+    cdiff = int((mx - c1 + c0) / 2)
+
+
+    z0 = max(0, z0 - zdiff - margin_voxels)
+    z1 = min(S, z1 + zdiff + margin_voxels)
+    r0 = max(0, r0 - rdiff - margin_voxels)
+    r1 = min(H, r1 + rdiff + margin_voxels)
+    c0 = max(0, c0 - cdiff - margin_voxels)
+    c1 = min(W, c1 + cdiff + margin_voxels)
 
     return (z0, z1), (r0, r1), (c0, c1)
 
@@ -447,7 +455,7 @@ def get_volume_and_mask_full_aligned(
     patient_dir = nsclc_root / pid
     if not patient_dir.exists():
         print(f"  [MISSING] Patient folder not found: {patient_dir}")
-        return None
+        return None, None, None
 
     print(f"{pid in MISSING_CT_MAP}")
     # ── Find CT series ────────────────────────────────────────────────────────
@@ -463,20 +471,20 @@ def get_volume_and_mask_full_aligned(
         print(f"  CT series  : {series_dir.name}  (override from missing_ct_map)")
     elif series_uid is None:
         print(f"  [WARN] missing_ct_map override path not found: {override_dir}")
-        return None
+        return None, None, None
     else:
         series_dir = _find_series_dir_for_patient(patient_dir, series_uid)
 
     if series_dir is None:
         print(f"  [MISSING] CT series {series_uid[:25]}... not found in {patient_dir}")
-        return None
+        return None, None, None
     print(f"  CT series  : {series_dir.name}")
 
     # ── Load CT volume ────────────────────────────────────────────────────────
     volume_hu, ct_slices, spacing = load_dicom_series(series_dir)
     if volume_hu is None:
         print("  [MISSING] Could not load CT DICOM series")
-        return None
+        return None, None, None
 
     S, H, W = volume_hu.shape
     print(f"  CT volume  : {S} slices × {H}×{W} px")
@@ -535,7 +543,7 @@ def extract_tumor_patch(
     Returns None only if the CT series cannot be loaded at all.
     """
 
-    volume_hu, mask_volume = get_volume_and_mask_full_aligned(pid, dicom_root, coord_map)
+    volume_hu, mask_volume, _ = get_volume_and_mask_full_aligned(pid, dicom_root, coord_map)
 
     if volume_hu is None:
         print("  [MISSING] Could not load CT DICOM series")
@@ -547,9 +555,25 @@ def extract_tumor_patch(
         fallback[1] = 1.0
         return fallback
 
-    # ── Compute bounding box ──────────────────────────────────────────────────
-    (z0, z1), (r0, r1), (c0, c1) = _get_tumor_bbox(mask_volume, margin_voxels=margin)
+    return resize_volumes_into_patch(
+        volume_hu=volume_hu,
+        mask_volume=mask_volume,
+        patch_size=patch_size,
+        hu_centre=hu_centre,
+        hu_width=hu_width,
+        margin=margin
+    )
 
+def resize_volumes_into_patch(
+    volume_hu: np.ndarray,
+    mask_volume: np.ndarray,
+    patch_size:  int = 64,
+    hu_centre:   int = HU_WINDOW_CENTRE,
+    hu_width:    int = HU_WINDOW_WIDTH,
+    margin:      int = 4,
+) -> np.ndarray:
+    (z0, z1), (r0, r1), (c0, c1) = _get_tumor_bbox(mask_volume, margin_voxels=margin)
+    
     bbox_dz = z1 - z0
     bbox_dr = r1 - r0
     bbox_dc = c1 - c0

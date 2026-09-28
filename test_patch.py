@@ -15,9 +15,9 @@ import os
 
 # path_name = "./data/ct_patches/R01-146.npy"
 
-for n in [127]:
+for n in [14]:
 # for n in [23, 133, 149, 151, 152, 157, 160]:
-    npy_path = f"./data/ct_patches/R01-{n:03d}.npy"
+    npy_path = f"./data/ssl_ct_patches/LUNG1-{n:03d}.npy"
     if not os.path.exists(npy_path):
         print(f"File not found: {npy_path}, skipping.")
         continue
@@ -61,7 +61,7 @@ for n in [127]:
         ax1.set_title(f"z = {z} (vol 0)")
         ax2.set_title(f"z = {z} (vol 1)")
         fig.canvas.draw_idle()
-        plt.pause(0.03)
+        plt.pause(0.08)
 
     plt.ioff()
     plt.show()

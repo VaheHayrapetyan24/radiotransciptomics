@@ -50,7 +50,10 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-sys.path.insert(0, str(Path(__file__).parent))
+# Ensure the repository root is on sys.path so top-level packages (e.g. `utils`)
+# can be imported whether running as a script or as a module.
+repo_root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(repo_root))
 
 logging.basicConfig(
     level=logging.INFO,
@@ -83,7 +86,10 @@ def main():
     )
     args = parser.parse_args()
 
-    os.chdir(Path(__file__).parent)
+    # Use the repository root as working directory so relative config paths
+    # (like `configs/config.yaml`) resolve correctly regardless of how
+    # the script/module is invoked.
+    os.chdir(repo_root)
 
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
