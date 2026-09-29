@@ -35,17 +35,20 @@ from models.image_encoder import CTImageEncoder
 # (torchio is a good option for medical volumes). Below is a minimal
 # from-scratch version to show the structure.
 
+ # The augment will flip/crop both of the slices and mask volumes, 
+ # but will only introduce noise on the slices volume
 class RandomAugment3D:
     def __init__(self, crop_size=(64, 64, 64), noise_std=0.02):
         self.crop_size = crop_size
         self.noise_std = noise_std
 
-    def __call__(self, volume: torch.Tensor) -> torch.Tensor:
-        # volume: (C, D, H, W)
+    def __call__(self, volume: np.ndarray) -> np.ndarray:
+        # volume: (C, D, H, W), channel 0 = CT, channel 1 = mask
         v = self._random_crop(volume)
         v = self._random_flip(v)
         v = self._intensity_jitter(v)
-        v = v + torch.randn_like(v) * self.noise_std
+        noise = np.random.randn(*v[0].shape).astype(v.dtype) * self.noise_std
+        v[0] += noise
         return v
 
     def _random_crop(self, v):
@@ -54,18 +57,20 @@ class RandomAugment3D:
         d0 = random.randint(0, max(d - cd, 0))
         h0 = random.randint(0, max(h - ch, 0))
         w0 = random.randint(0, max(w - cw, 0))
-        return v[:, d0:d0 + cd, h0:h0 + ch, w0:w0 + cw]
+        # .copy() so the in-place edits below don't modify the original volume
+        return v[:, d0:d0 + cd, h0:h0 + ch, w0:w0 + cw].copy()
 
     def _random_flip(self, v):
-        for axis in [1, 2, 3]:
+        for axis in [1, 2, 3]:  # axes of the full (C, D, H, W) array
             if random.random() < 0.5:
-                v = v.flip(axis)
-        return v
+                v = np.flip(v, axis=axis)  # flips CT and mask together
+        return np.ascontiguousarray(v)
 
     def _intensity_jitter(self, v):
-        scale = 1.0 + (random.random() - 0.5) * 0.2   # +/-10%
+        scale = 1.0 + (random.random() - 0.5) * 0.2  # +/-10%
         shift = (random.random() - 0.5) * 0.1
-        return v * scale + shift
+        v[0] = v[0] * scale + shift
+        return v
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +83,7 @@ class RandomAugment3D:
 # discard the projection head and keep only the encoder.
 
 class ProjectionHead(nn.Module):
-    def __init__(self, in_dim=512, hidden_dim=512, out_dim=128):
+    def __init__(self, in_dim=256, hidden_dim=256, out_dim=128):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(in_dim, hidden_dim),
@@ -150,7 +155,7 @@ def pretrain_encoder(
     epochs=100,
     batch_size=16,
     lr=3e-4,
-    feature_dim=512,
+    feature_dim=256,
     device="cuda",
 ):
     augment = RandomAugment3D(crop_size=(64, 64, 64))
@@ -241,5 +246,5 @@ if __name__ == "__main__":
     volume_paths = [v for v in volume_paths]
     print(volume_paths)
 
-    encoder = pretrain_encoder(volume_paths, epochs=500)
+    encoder = pretrain_encoder(volume_paths, epochs=200)
     torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder.pt")

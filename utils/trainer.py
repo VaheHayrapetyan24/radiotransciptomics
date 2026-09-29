@@ -139,12 +139,31 @@ class Trainer:
         )
 
         # ── Optimizer ─────────────────────────────────────────────────────────
-        self.optimizer = torch.optim.AdamW(
-            model.parameters(),
-            lr=cfg["training"]["learning_rate"],
-            weight_decay=cfg["training"]["weight_decay"],
-            betas=(0.9, 0.999),
-        )
+        # Use a lower LR for the pretrained image encoder than for the rest of
+        # the model, while keeping the main transformer at the configured base LR.
+        base_lr = cfg["training"]["learning_rate"]
+        image_encoder_lr = cfg["training"].get("image_encoder_learning_rate", 1e-5)
+
+        if hasattr(model, "image_encoder") and model.image_encoder is not None:
+            encoder_params = list(model.image_encoder.parameters())
+            other_params = [
+                p for name, p in model.named_parameters() if "image_encoder" not in name
+            ]
+            self.optimizer = torch.optim.AdamW(
+                [
+                    {"params": encoder_params, "lr": image_encoder_lr},
+                    {"params": other_params, "lr": base_lr},
+                ],
+                weight_decay=cfg["training"]["weight_decay"],
+                betas=(0.9, 0.999),
+            )
+        else:
+            self.optimizer = torch.optim.AdamW(
+                model.parameters(),
+                lr=base_lr,
+                weight_decay=cfg["training"]["weight_decay"],
+                betas=(0.9, 0.999),
+            )
 
         # ── Scheduler ─────────────────────────────────────────────────────────
         total_steps = cfg["training"]["epochs"] * len(train_loader)

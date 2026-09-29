@@ -155,7 +155,7 @@ def compute_and_save_patches():
 
         volume_hu, ct_slices, spacing = load_dicom_series(Path(p.series))
 
-        mask_file = f"{p.segmentation}/1-1.dcm"
+        mask_file = Path(f"{p.segmentation}/1-1.dcm")
         mask_volume, _ = load_mask_volume(get_segment, mask_file, ct_slices, p.series)
 
         if mask_volume is None:

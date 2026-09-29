@@ -190,6 +190,7 @@ class RadiogenomicsTransformer(nn.Module):
         dropout: float = 0.1,
         activation: str = "gelu",
         pos_encoding: str = "learned",
+        encoder_state_path: str = "pretrained_models/pretrained_encoder.pt",
         use_image_encoder: bool = False,
         patch_size: int = 32,
     ):
@@ -217,6 +218,8 @@ class RadiogenomicsTransformer(nn.Module):
                 patch_size=patch_size,
                 dropout=dropout,
             )
+            self.image_encoder.load_state_dict(torch.load(encoder_state_path))
+            print("loaded pretrained image encoder")
             self.image_pos_emb = nn.Parameter(torch.zeros(1, 1, d_model))
             nn.init.trunc_normal_(self.image_pos_emb, std=0.02)
         else:

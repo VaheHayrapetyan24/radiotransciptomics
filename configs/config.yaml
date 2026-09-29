@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 51
+  seed: 49
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -298,7 +298,8 @@ model:
 training:
   epochs: 300
   batch_size: 16 # GPU has headroom; doubles throughput
-  learning_rate: 5.0e-5 # slightly lower for larger model — avoids early divergence
+  learning_rate: 5.0e-5 # base LR for the main transformer model
+  image_encoder_learning_rate: 1.0e-6 # lower LR to preserve pretrained CT encoder
   weight_decay: 1.0e-4 # stronger regularization for larger capacity
   warmup_steps: 300
   gradient_clip: 1.0
