@@ -23,6 +23,7 @@ import argparse
 import logging
 import os
 import random
+import shutil
 import sys
 import time
 import warnings
@@ -32,7 +33,6 @@ import numpy as np
 import pandas as pd
 import torch
 import yaml
-import shutil
 
 from postprocess import postprocess
 from save_model_metrics import get_per_gene_metrics, save_model_metrics
@@ -90,6 +90,24 @@ def load_config(path: str) -> dict:
         cfg = yaml.safe_load(f)
     return cfg
 
+
+# ----
+
+def shuffle_patch_map(patch_map, seed=0):
+    """
+    Used for shuffling the ct patches in the dataset, to see how much really the imaging plays a 
+    role in the predictions.  
+    """
+    rng = random.Random(seed)
+    keys = sorted(patch_map)
+    vals = [patch_map[k] for k in keys]
+
+    # random derangement: nobody keeps their own patch
+    perm = list(range(len(keys)))
+    while any(i == p for i, p in enumerate(perm)):
+        rng.shuffle(perm)
+
+    return {k: vals[perm[i]] for i, k in enumerate(keys)}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Model builder
@@ -238,6 +256,7 @@ def main():
         npy_files = _glob.glob(str(_Path(patch_cache) / "R01-*.npy"))
         if npy_files:
             patch_map = {_Path(f).stem: f for f in npy_files}
+            # patch_map = shuffle_patch_map(patch_map=patch_map)
             logger.info(
                 f"CT patch map loaded: {len(patch_map)} patches from {patch_cache}"
             )
@@ -251,6 +270,7 @@ def main():
     if patch_map:
         for ds in (train_ds, val_ds, test_ds):
             ds.patch_map = patch_map
+        # test_ds.patch_map = shuffle_patch_map(patch_map)
 
         # ── Patch coverage report ─────────────────────────────────────────
         for split_name, ds in [("train", train_ds), ("val", val_ds), ("test", test_ds)]:

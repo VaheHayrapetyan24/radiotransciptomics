@@ -292,6 +292,24 @@ def select_hvg(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+
+def select_cancer_genes(rna_df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Select the intersection of genes from the dataset and the cancer gene list
+    from OncoKB https://www.oncokb.org/cancer-genes
+    """
+
+    gene_pool = pd.read_csv('/home/vahe/Downloads/cancerGeneList.csv', sep='\t')
+    gene_names_c = gene_pool['Hugo Symbol'].array
+
+    genes = np.intersect1d(rna_df.columns, gene_names_c.tolist(), assume_unique=True).tolist()
+
+    logger.info(f"Selected {len(genes)} cancer genes from {len(rna_df.columns)} total genes")
+
+    return rna_df[genes], genes
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Main preprocessing pipeline
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -366,9 +384,12 @@ def load_and_preprocess(
     merged_df = merged_df.loc[common_ids]
     rna_df = rna_df.loc[common_ids]
 
-    # ── HVG selection ─────────────────────────────────────────────────────────
-    n_hvg_actual = min(n_hvg, len(rna_df.columns))
-    rna_df, gene_names = select_hvg(rna_df, n_hvg_actual)
+    # ── Gene selection ─────────────────────────────────────────────────────────
+    if n_hvg == 0:
+        rna_df, gene_names = select_cancer_genes(rna_df)
+    else:
+        n_hvg_actual = min(n_hvg, len(rna_df.columns))
+        rna_df, gene_names = select_hvg(rna_df, n_hvg_actual)
 
     radiomic_names = list(merged_df.columns)
     sample_ids     = list(common_ids)
