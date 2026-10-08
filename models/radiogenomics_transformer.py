@@ -218,8 +218,6 @@ class RadiogenomicsTransformer(nn.Module):
                 patch_size=patch_size,
                 dropout=dropout,
             )
-            self.image_encoder.load_state_dict(torch.load(encoder_state_path))
-            print("loaded pretrained image encoder")
             self.image_pos_emb = nn.Parameter(torch.zeros(1, 1, d_model))
             nn.init.trunc_normal_(self.image_pos_emb, std=0.02)
         else:
@@ -264,6 +262,18 @@ class RadiogenomicsTransformer(nn.Module):
         )
 
         self._init_weights()
+
+        if use_image_encoder:
+            print("aaaaaaaaaaaaaaaaaaaaaaaa")
+            self.image_encoder.load_state_dict(torch.load(encoder_state_path, map_location="cpu")) # type: ignore
+
+        #     sd = torch.load("pretrained_models/pretrained_encoder.pt", map_location="cpu")
+        #     m_sd = self.image_encoder.state_dict()
+        #     for k, v in sd.items():
+        #         if v.ndim == 2:  # linear / embedding weights
+        #             print(k, torch.equal(v, m_sd[k].cpu()))
+
+
 
     def _init_weights(self):
         """Xavier uniform for linear layers, normal for embeddings."""

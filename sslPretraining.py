@@ -142,8 +142,10 @@ class UnlabeledVolumeDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, idx):
         volume = self._load_volume(self.paths[idx])   # -> (C, D, H, W) tensor
-        view1 = self.augment(volume)
-        view2 = self.augment(volume)                   # independent augmentation
+        view1 = np.array([volume[0], np.zeros_like(volume[1])])
+        view2 = np.array([np.zeros_like(volume[0]), volume[1]])
+
+        # view2 = self.augment(volume)                   # independent augmentation
         return view1, view2
 
     def _load_volume(self, path):
@@ -246,5 +248,5 @@ if __name__ == "__main__":
     volume_paths = [v for v in volume_paths]
     print(volume_paths)
 
-    encoder = pretrain_encoder(volume_paths, epochs=200)
+    encoder = pretrain_encoder(volume_paths, epochs=130)
     torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder.pt")

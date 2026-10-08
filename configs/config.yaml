@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 49
+  seed: 42
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -17,7 +17,7 @@ data:
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 1000 # top N highly variable genes for output target (max 22126)
+  n_hvg: 0 # top N highly variable genes for output target (max 22126). 0 means use the cancer genes from OncoKB
   use_pca_output: false # if true, compress RNA-Seq with PCA first
   pca_components: 64 # used only if use_pca_output: true
 
@@ -277,18 +277,18 @@ tokenizer:
 model:
   d_model: 256 # upgraded from 128 — well within 6GB budget
   nhead: 8 # attention heads (must divide d_model)
-  num_encoder_layers: 4
-  num_decoder_layers: 4
+  num_encoder_layers: 10
+  num_decoder_layers: 10
   dim_feedforward: 512
-  dropout: 0.15 # slightly higher to fight overfitting at larger capacity
-  activation: "gelu"
-  output_dim: 1000 # matches n_hvg
+  dropout: 0.1 # slightly higher to fight overfitting at larger capacity
+  activation: "relu"
+  # output_dim: 1000 # matches n_hvg
 
   # Positional encoding
   pos_encoding: "learned" # "learned" | "sinusoidal"
 
   # Gene decoder tokens: each gene (or gene group) is a learnable query token
-  n_gene_tokens: 1000 # matches output_dim; one token per target gene
+  # n_gene_tokens: 1000 # matches output_dim; one token per target gene
 
   # CT image encoder (3D CNN) — enabled via imaging.enabled above
   use_image_encoder: true # mirrors imaging.enabled
@@ -299,7 +299,7 @@ training:
   epochs: 300
   batch_size: 16 # GPU has headroom; doubles throughput
   learning_rate: 5.0e-5 # base LR for the main transformer model
-  image_encoder_learning_rate: 1.0e-6 # lower LR to preserve pretrained CT encoder
+  image_encoder_learning_rate: 5.0e-6 # lower LR to preserve pretrained CT encoder
   weight_decay: 1.0e-4 # stronger regularization for larger capacity
   warmup_steps: 300
   gradient_clip: 1.0
