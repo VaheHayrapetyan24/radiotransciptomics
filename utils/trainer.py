@@ -244,6 +244,8 @@ class Trainer:
             self.optimizer.step()
             self.scheduler.step()
 
+            # print(f"Loss dict {loss_dict}")
+
             total_loss += loss_dict["loss"].item()
             total_mse += loss_dict["mse_loss"].item()
             total_pearson += loss_dict["pearson_loss"].item()
@@ -345,7 +347,7 @@ class Trainer:
 
             # Monitor metric — fall back to negative val_loss if pearson is 0
             # (happens during model collapse when all predictions are constant)
-            val_pearson = val_stats["mean_per_sample_pearson"]
+            val_pearson = val_stats["mean_per_gene_pearson"]
             if val_pearson == 0.0:
                 # Use -val_loss so that "higher is better" logic still works
                 val_pearson = -val_stats["loss"]
