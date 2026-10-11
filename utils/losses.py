@@ -50,6 +50,29 @@ class PearsonCorrelationLoss(nn.Module):
         return (1.0 - r).mean()            # scalar
 
 
+
+
+class PearsonPerGeneCorrelationLoss(nn.Module):
+    def __init__(self, eps: float = 1e-8):
+        super().__init__()
+        self.eps = eps
+
+    def forward(self, preds: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        # Centre each sample
+        preds_m   = preds   - preds.mean(dim=0, keepdim=True)
+        targets_m = targets - targets.mean(dim=0, keepdim=True)
+
+        # Pearson r per sample
+        num   = (preds_m * targets_m).sum(dim=0)
+        denom = (
+            preds_m.pow(2).sum(dim=0).sqrt() *
+            targets_m.pow(2).sum(dim=0).sqrt()
+        ) + self.eps
+
+        r = num / denom                    # (B,)
+        return (1.0 - r).mean()            # scalar
+
+
 class VarianceRegularizationLoss(nn.Module):
     """
     Penalizes constant predictions per-sample (across genes).
@@ -84,14 +107,17 @@ class RadiogenomicsLoss(nn.Module):
     variance_weight : weight for variance regularization (prevents constant-output collapse)
     """
 
-    def __init__(self, mse_weight: float = 1.0, pearson_weight: float = 2.0,
+    def __init__(self, mse_weight: float = 1.0, pearson_weight: float = 1.0,
+                 pearson_gene_weight: float = 1.0, 
                  variance_weight: float = 0.5):
         super().__init__()
         self.mse_w      = mse_weight
         self.pearson_w  = pearson_weight
+        self.pearson_gene_w = pearson_gene_weight
         self.variance_w = variance_weight
         self.mse        = nn.MSELoss()
         self.pearson    = PearsonCorrelationLoss()
+        self.pearson_gene = PearsonPerGeneCorrelationLoss()
         self.variance   = VarianceRegularizationLoss()
 
     def forward(
@@ -101,15 +127,18 @@ class RadiogenomicsLoss(nn.Module):
     ) -> dict:
         mse_loss      = self.mse(preds, targets)
         pearson_loss  = self.pearson(preds, targets)
+        pearson_gene_loss = self.pearson_gene(preds, targets)
         variance_loss = self.variance(preds, targets)
         total = (
             self.mse_w     * mse_loss
             + self.pearson_w  * pearson_loss
+            + self.pearson_gene_w * pearson_gene_loss
             + self.variance_w * variance_loss
         )
         return {
             "loss":          total,
             "mse_loss":      mse_loss.detach(),
             "pearson_loss":  pearson_loss.detach(),
+            "pearson_gene_loss": pearson_gene_loss.detach(), 
             "variance_loss": variance_loss.detach(),
         }

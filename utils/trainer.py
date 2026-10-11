@@ -135,6 +135,7 @@ class Trainer:
         self.criterion = RadiogenomicsLoss(
             mse_weight=loss_cfg.get("mse_weight", 1.0),
             pearson_weight=loss_cfg.get("pearson_weight", 0.5),
+            pearson_gene_weight=loss_cfg.get("pearson_gene_weight", 0.5),
             variance_weight=loss_cfg.get("variance_weight", 0.5),
         )
 
@@ -344,7 +345,7 @@ class Trainer:
 
             # Monitor metric — fall back to negative val_loss if pearson is 0
             # (happens during model collapse when all predictions are constant)
-            val_pearson = val_stats["mean_per_gene_pearson"]
+            val_pearson = val_stats["mean_per_sample_pearson"]
             if val_pearson == 0.0:
                 # Use -val_loss so that "higher is better" logic still works
                 val_pearson = -val_stats["loss"]
@@ -432,7 +433,7 @@ class Trainer:
                 f"Epoch {epoch:03d}/{self.epochs} | "
                 f"train_loss={train_stats['loss']:.4f} | "
                 f"val_loss={val_stats['loss']:.4f} | "
-                f"val_pearson_gene={val_pearson:.4f} | "
+                f"val_pearson_gene={val_stats['mean_per_gene_pearson']:.4f} | "
                 f"val_pearson_sample={val_stats['mean_per_sample_pearson']:.4f} | "
                 f"best={best_val_pearson:.4f}@{best_epoch} | "
                 f"lr={self.scheduler.get_lr():.2e} | "
