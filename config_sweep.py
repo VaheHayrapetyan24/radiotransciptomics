@@ -468,6 +468,7 @@ def main():
         print("[note] --detached without --log will suppress terminal output and keep the training logs in the terminal's detached stream.")
 
     for idx, combo in enumerate(combos, start=1):
+        if idx < 86: continue;
         current = list(zip([path for path, _ in value_lists], combo))
         print(f"\nProgress: {idx}/{len(combos)} | {', '.join(f'{path}={fmt_value(value)}' for path, value in current)}")
         run_single_combo(

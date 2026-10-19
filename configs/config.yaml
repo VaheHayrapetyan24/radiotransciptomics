@@ -33,7 +33,7 @@ tokenizer:
   feature_groups:
     # ── Clinical / genomic covariates ────────────────────────────────────────
     - name: "clinical_demographics"
-      enabled: false
+      enabled: true
       keywords:
         [
           "age",
@@ -44,7 +44,7 @@ tokenizer:
         ]
 
     - name: "clinical_pathology"
-      enabled: false
+      enabled: true
       keywords:
         [
           "histology_adeno",
@@ -62,6 +62,7 @@ tokenizer:
 
     # ── Nodule location and lobe ──────────────────────────────────────────────
     - name: "nodule_location"
+      enabled: false
       keywords:
         [
           "axial_peripheral",
@@ -143,7 +144,7 @@ tokenizer:
         ]
 
     - name: "radiomics_firstorder"
-      enabled: true
+      enabled: false
       keywords:
         [
           "RadiomicsFirstOrder_10Percentile",
@@ -166,7 +167,7 @@ tokenizer:
           "RadiomicsFirstOrder_Variance",
         ]
     - name: "radiomics_glcm"
-      # enabled: false
+      enabled: false
       keywords:
         [
           "RadiomicsGLCM_Autocorrelation",
@@ -195,7 +196,7 @@ tokenizer:
           "RadiomicsGLCM_SumSquares",
         ]
     - name: "radiomics_glrlm"
-      # enabled: false
+      enabled: false
       keywords:
         [
           "RadiomicsGLRLM_GrayLevelNonUniformity",
@@ -216,7 +217,7 @@ tokenizer:
           "RadiomicsGLRLM_ShortRunLowGrayLevelEmphasis",
         ]
     - name: "radiomics_glszm"
-      # enabled: false
+      enabled: false
       keywords:
         [
           "RadiomicsGLSZM_GrayLevelNonUniformity",
@@ -247,7 +248,7 @@ tokenizer:
           "RadiomicsNGTDM_Strength",
         ]
     - name: "radiomics_shape"
-      enabled: true
+      enabled: false
       keywords:
         [
           "RadiomicsShape_Elongation",
@@ -297,7 +298,7 @@ model:
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
   epochs: 300
-  batch_size: 16 # GPU has headroom; doubles throughput
+  batch_size: 4 # GPU has headroom; doubles throughput
   learning_rate: 5.0e-5 # base LR for the main transformer model
   image_encoder_learning_rate: 5.0e-6 # lower LR to preserve pretrained CT encoder
   weight_decay: 1.0e-4 # stronger regularization for larger capacity
@@ -346,7 +347,7 @@ imaging:
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
   # (Nodule coordinates are in data/aim_nodule_coords.csv — no AIM XMLs needed)
-  patch_cache_dir: "data/ct_patches" # created automatically during precompute
+  patch_cache_dir: "data/ct_patches_64" # created automatically during precompute
   coords_csv: "data/aim_nodule_coords.csv" # CSV with nodule coordinates (x,y,z) in DICOM space
   radiomics_csv: "data/radiomics_features_new.csv" # semantic + clinical features for each patient
   patch_size: 64 # cubic patch side length in voxels — change and re-run precompute_patches.py to update
