@@ -331,8 +331,20 @@ def main():
             gene_names=meta["gene_names"],
             output_dir=output_dir,
         )
-        results = trainer.train()
-        logger.info(f"Training complete: {results}")
+        try:
+            results = trainer.train()
+            logger.info(f"Training complete: {results}")
+        except KeyboardInterrupt:
+            logger.warning(
+                "Training interrupted by Ctrl+C. Best checkpoint has already been saved. "
+                "Proceeding with the best available weights for evaluation."
+            )
+            results = {
+                "best_val_pearson": trainer.best_val_pearson,
+                "best_epoch": trainer.best_epoch,
+                "history": trainer.history,
+            }
+            logger.info(f"Interrupted training summary: {results}")
 
         # Load best checkpoint for evaluation
         ckpt_path = (

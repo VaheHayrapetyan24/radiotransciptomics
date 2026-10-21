@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import math
+import signal
 import time
 from pathlib import Path
 
@@ -189,6 +190,11 @@ class Trainer:
         self.log_dir = output_dir / Path(cfg["training"].get("log_dir", "outputs/logs"))
         self.log_dir.mkdir(parents=True, exist_ok=True)
 
+        self.best_ckpt_path = self.checkpoint_dir / "best_model.pt"
+        self.best_val_pearson = -np.inf
+        self.best_epoch = 0
+        self._orig_sigint_handler = None
+
         self.writer = SummaryWriter(log_dir=str(self.log_dir))
         self.grad_clip = cfg["training"].get("gradient_clip", 1.0)
         self.epochs = cfg["training"]["epochs"]
@@ -199,6 +205,26 @@ class Trainer:
             "train_pearson": [],
             "val_pearson": [],
         }
+
+    def _save_best_checkpoint(self) -> Path:
+        ckpt = {
+            "epoch": self.best_epoch,
+            "model_state": self.model.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "val_pearson": self.best_val_pearson,
+        }
+        torch.save(ckpt, str(self.best_ckpt_path))
+        logger.info(
+            "Saved best checkpoint to %s (epoch=%s, val_pearson=%.4f)",
+            self.best_ckpt_path,
+            self.best_epoch,
+            self.best_val_pearson,
+        )
+        return self.best_ckpt_path
+
+    def _handle_sigint(self, signum, frame):
+        logger.warning("Ctrl+C received; saving best checkpoint and stopping training.")
+        raise KeyboardInterrupt
 
     # ── One training epoch ────────────────────────────────────────────────────
 
@@ -256,7 +282,6 @@ class Trainer:
 
             postfix = {
                 "loss": f"{loss_dict['loss'].item():.4f}",
-                # "lr": f"{self.scheduler.get_lr():.2e}",
             }
             for idx, lr in enumerate(self.scheduler.get_lr()):
                 postfix[f"lr[{idx}]"] = f"{lr:.2e}"
@@ -334,14 +359,7 @@ class Trainer:
 
     # ── Main train loop ───────────────────────────────────────────────────────
 
-    def train(self) -> dict:
-        best_val_pearson = -np.inf
-        best_epoch = 0
-        best_ckpt_path = self.checkpoint_dir / "best_model.pt"
-
-        logger.info(f"Starting training for {self.epochs} epochs")
-        logger.info(f"Model parameters: {self.model.count_parameters():,}")
-
+    def __train(self):
         for epoch in range(1, self.epochs + 1):
             t0 = time.time()
 
@@ -368,7 +386,7 @@ class Trainer:
                 "Pearson/val_sample", val_stats["mean_per_sample_pearson"], epoch
             )
             self.writer.add_scalar("R2/val", val_stats["mean_per_gene_r2"], epoch)
-            
+
             for idx, lr in enumerate(self.scheduler.get_lr()):
                 self.writer.add_scalar(f"LR[{idx}]", lr, epoch)
 
@@ -379,18 +397,10 @@ class Trainer:
             self.history["val_pearson"].append(val_pearson)
 
             # Checkpoint best
-            if val_pearson > best_val_pearson:
-                best_val_pearson = val_pearson
-                best_epoch = epoch
-                torch.save(
-                    {
-                        "epoch": epoch,
-                        "model_state": self.model.state_dict(),
-                        "optimizer": self.optimizer.state_dict(),
-                        "val_pearson": val_pearson,
-                    },
-                    str(best_ckpt_path),
-                )
+            if val_pearson > self.best_val_pearson:
+                self.best_val_pearson = val_pearson
+                self.best_epoch = epoch
+                self._save_best_checkpoint()
 
             # Image encoder gradient norm (0.0 = encoder not learning / not active)
             img_grad_norm = 0.0
@@ -428,7 +438,7 @@ class Trainer:
                     "ImageEncoder/weight_norm", img_weight_norm, epoch
                 )
 
-            lr_str = "" 
+            lr_str = ""
             for idx, lr in enumerate(self.scheduler.get_lr()):
                 lr_str += f"lr[{idx}]={lr:.2e} | "
 
@@ -448,9 +458,9 @@ class Trainer:
                 f"val_loss={val_stats['loss']:.4f} | "
                 f"val_pearson_gene={val_stats['mean_per_gene_pearson']:.4f} | "
                 f"val_pearson_sample={val_stats['mean_per_sample_pearson']:.4f} | "
-                f"best={best_val_pearson:.4f}@{best_epoch} | "
-                + lr_str +
-                f"t={elapsed:.1f}s" + img_suffix
+                f"best={self.best_val_pearson:.4f}@{self.best_epoch} | "
+                + lr_str
+                + f"t={elapsed:.1f}s" + img_suffix
             )
 
             # Early stopping
@@ -461,12 +471,29 @@ class Trainer:
                 )
                 break
 
-        self.writer.close()
+    def train(self) -> dict:
+        self._orig_sigint_handler = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGINT, self._handle_sigint)
+
+        logger.info(f"Starting training for {self.epochs} epochs")
+        logger.info(f"Model parameters: {self.model.count_parameters():,}")
+
+        try:
+            self.__train()
+        except KeyboardInterrupt:
+            logger.warning("Training interrupted by Ctrl+C. Saving best checkpoint reached so far.")
+            self._save_best_checkpoint()
+            raise
+        finally:
+            self.writer.close()
+            if self._orig_sigint_handler is not None:
+                signal.signal(signal.SIGINT, self._orig_sigint_handler)
+
         print(
-            f"\nTraining complete. Best val Pearson r = {best_val_pearson:.4f} @ epoch {best_epoch}"
+            f"\nTraining complete. Best val Pearson r = {self.best_val_pearson:.4f} @ epoch {self.best_epoch}"
         )
         return {
-            "best_val_pearson": best_val_pearson,
-            "best_epoch": best_epoch,
+            "best_val_pearson": self.best_val_pearson,
+            "best_epoch": self.best_epoch,
             "history": self.history,
         }
