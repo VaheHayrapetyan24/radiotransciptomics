@@ -64,6 +64,7 @@ class WarmupCosineSchedule:
         s = self._step
         for pg, base_lr in zip(self.optimizer.param_groups, self.base_lrs):
             if s < self.warmup_steps:
+                # print(f"warmup {s} {self.warmup_steps}")
                 pg["lr"] = base_lr * s / max(1, self.warmup_steps)
             else:
                 progress = (s - self.warmup_steps) / max(
@@ -73,8 +74,8 @@ class WarmupCosineSchedule:
                     1 + math.cos(math.pi * progress)
                 )
 
-    def get_lr(self) -> float:
-        return self.optimizer.param_groups[0]["lr"]
+    def get_lr(self) -> list[float]:
+        return [p["lr"] for p in self.optimizer.param_groups]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -255,10 +256,14 @@ class Trainer:
 
             postfix = {
                 "loss": f"{loss_dict['loss'].item():.4f}",
-                "lr": f"{self.scheduler.get_lr():.2e}",
+                # "lr": f"{self.scheduler.get_lr():.2e}",
             }
+            for idx, lr in enumerate(self.scheduler.get_lr()):
+                postfix[f"lr[{idx}]"] = f"{lr:.2e}"
+            
             if "variance_loss" in loss_dict:
                 postfix["var"] = f"{loss_dict['variance_loss'].item():.3f}"
+            
             pbar.set_postfix(postfix)
 
         preds_np = np.vstack(all_preds)
@@ -363,7 +368,9 @@ class Trainer:
                 "Pearson/val_sample", val_stats["mean_per_sample_pearson"], epoch
             )
             self.writer.add_scalar("R2/val", val_stats["mean_per_gene_r2"], epoch)
-            self.writer.add_scalar("LR", self.scheduler.get_lr(), epoch)
+            
+            for idx, lr in enumerate(self.scheduler.get_lr()):
+                self.writer.add_scalar(f"LR[{idx}]", lr, epoch)
 
             # History
             self.history["train_loss"].append(train_stats["loss"])
@@ -421,6 +428,10 @@ class Trainer:
                     "ImageEncoder/weight_norm", img_weight_norm, epoch
                 )
 
+            lr_str = "" 
+            for idx, lr in enumerate(self.scheduler.get_lr()):
+                lr_str += f"lr[{idx}]={lr:.2e} | "
+
             # Console log
             img_suffix = ""
             if (
@@ -438,7 +449,7 @@ class Trainer:
                 f"val_pearson_gene={val_stats['mean_per_gene_pearson']:.4f} | "
                 f"val_pearson_sample={val_stats['mean_per_sample_pearson']:.4f} | "
                 f"best={best_val_pearson:.4f}@{best_epoch} | "
-                f"lr={self.scheduler.get_lr():.2e} | "
+                + lr_str +
                 f"t={elapsed:.1f}s" + img_suffix
             )
 

@@ -134,6 +134,7 @@ def build_model(
         activation=mcfg.get("activation", "gelu"),
         pos_encoding=mcfg.get("pos_encoding", "learned"),
         use_image_encoder=use_img,
+        encoder_state_path=icfg.get("pretrained_encoder", None),
         patch_size=mcfg.get("patch_size", 32),
     )
     return model

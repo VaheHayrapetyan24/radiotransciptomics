@@ -190,7 +190,7 @@ class RadiogenomicsTransformer(nn.Module):
         dropout: float = 0.1,
         activation: str = "gelu",
         pos_encoding: str = "learned",
-        encoder_state_path: str = "pretrained_models/pretrained_encoder_cpc.pt",
+        encoder_state_path: str | None = None,
         use_image_encoder: bool = False,
         patch_size: int = 32,
     ):
@@ -263,9 +263,9 @@ class RadiogenomicsTransformer(nn.Module):
 
         self._init_weights()
 
-        if use_image_encoder:
+        if use_image_encoder and encoder_state_path != None:
             print("aaaaaaaaaaaaaaaaaaaaaaaa")
-            # self.image_encoder.load_state_dict(torch.load(encoder_state_path, map_location="cpu")) # type: ignore
+            self.image_encoder.load_state_dict(torch.load(encoder_state_path, map_location="cpu")) # type: ignore
 
         #     sd = torch.load("pretrained_models/pretrained_encoder.pt", map_location="cpu")
         #     m_sd = self.image_encoder.state_dict()

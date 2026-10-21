@@ -239,7 +239,7 @@ def pretrain_cpc(volume_paths, encoder, feat_dim=256, patches_per_side=4,
 
         if tot_loss < best:
             best = tot_loss
-            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc.pt")
+            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc_64.pt")
 
         if early_stopping(-tot_loss, epoch):
             print("early stopping")
@@ -253,8 +253,8 @@ if __name__ == "__main__":
     from pathlib import Path
     from models.image_encoder import CTImageEncoder
 
-    volume_paths = list(Path("data/ssl_ct_patches_128").glob("*.npy"))   # (C, D, D, D) cubes
+    volume_paths = list(Path("data/ssl_ct_patches_64").glob("*.npy"))   # (C, D, D, D) cubes
     # D // patches_per_side is the edge length g of the patches the encoder will see.
-    encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=128, dropout=0.15)
-    encoder = pretrain_cpc(volume_paths, encoder, feat_dim=256, epochs=130)
+    encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=64, dropout=0.1)
+    encoder = pretrain_cpc(volume_paths, encoder, feat_dim=256, epochs=500)
     # torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc.pt")

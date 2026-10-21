@@ -17,7 +17,7 @@ import os
 
 for n in [49]:
 # for n in [23, 133, 149, 151, 152, 157, 160]:
-    npy_path = f"./data/ct_patches_64/R01-{n:03d}.npy"
+    npy_path = f"./data/ct_patches/R01-{n:03d}.npy"
     if not os.path.exists(npy_path):
         print(f"File not found: {npy_path}, skipping.")
         continue
