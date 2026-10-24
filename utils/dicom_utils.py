@@ -36,7 +36,7 @@ import logging
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-
+from highdicom.seg import Segmentation
 import numpy as np
 import pandas as pd
 from pydicom import FileDataset
@@ -278,13 +278,13 @@ def read_mask_file(mask_file: Path, _: str) -> tuple[FileDataset | None, np.ndar
         ds = pydicom.dcmread(str(mask_file))
     except Exception as e:
         logger.warning(f"Cannot read mask file {mask_file}: {e}")
-        return None, None
+        return None, None, None
 
     try:
         pixel_array = ds.pixel_array
     except Exception as e:
             logger.warning(f"Cannot read pixel data from {mask_file}: {e}")
-            return None, None
+            return None, None, None
 
     if pixel_array.ndim == 2:
         pixel_array = pixel_array[np.newaxis]   # single-frame fallback 
@@ -295,7 +295,7 @@ def read_mask_file(mask_file: Path, _: str) -> tuple[FileDataset | None, np.ndar
     mask_z = []
     try:
         pfgs = ds.PerFrameFunctionalGroupsSequence
-        print(f"len pfgs {len(pfgs)}")
+        # print(f"len pfgs {len(pfgs)}")
         for frame_item in pfgs:
             try:
                 z = float(frame_item.PlanePositionSequence[0].ImagePositionPatient[2])
@@ -321,11 +321,11 @@ def read_mask_file(mask_file: Path, _: str) -> tuple[FileDataset | None, np.ndar
 
 
 def load_mask_volume(
-    ds_load: Callable[[str],FileDataset | None],
+    ds_load: Callable[[str | Path, str], tuple[Segmentation, np.ndarray, np.ndarray]],
     mask_file: Path,
     ct_slices:  list,
     ct_folder: str = "",
-) -> np.ndarray | None:
+) -> tuple[np.ndarray | None, int | None]:
     """
     Load the segmentation mask from a single multi-frame DICOM (1-1.dcm).
     Aligns mask frames to the CT volume by matching z-coordinates (mm).
@@ -336,7 +336,7 @@ def load_mask_volume(
     ds, raw, mask_z = ds_load(mask_file, ct_folder)
 
     if ds is None:
-        return None
+        return None, None
 
 
     _, mH, mW = raw.shape
