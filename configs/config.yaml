@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 49
+  seed: 500
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -17,13 +17,13 @@ data:
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 0 # top N highly variable genes for output target (max 22126). 0 means use the cancer genes from OncoKB
+  n_hvg: 1000 # top N highly variable genes for output target (max 22126). 0 means use the cancer genes from OncoKB
   use_pca_output: false # if true, compress RNA-Seq with PCA first
   pca_components: 64 # used only if use_pca_output: true
 
   # Splits (stratified by histology if available)
-  train_frac: 0.80
-  val_frac: 0.05
+  train_frac: 0.75
+  val_frac: 0.10
   test_frac: 0.15
 
 # ── Tokenizer ─────────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ tokenizer:
         ]
 
     - name: "radiomics_firstorder"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsFirstOrder_10Percentile",
@@ -277,9 +277,9 @@ tokenizer:
 # ── Model ─────────────────────────────────────────────────────────────────────
 model:
   d_model: 256 # upgraded from 128 — well within 6GB budget
-  nhead: 8 # attention heads (must divide d_model)
-  num_encoder_layers: 4
-  num_decoder_layers: 4
+  nhead: 2 # attention heads (must divide d_model)
+  num_encoder_layers: 1
+  num_decoder_layers: 1
   dim_feedforward: 512
   dropout: 0.15 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"
@@ -297,17 +297,17 @@ model:
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
-  epochs: 400
+  epochs: 150
   batch_size: 16 # GPU has headroom; doubles throughput
-  learning_rate: 9.0e-5 # base LR for the main transformer model
-  image_encoder_learning_rate: 5.0e-5 # lower LR to preserve pretrained CT encoder
-  weight_decay: 1.0e-4 # stronger regularization for larger capacity
-  warmup_steps: 1
+  learning_rate: 5.0e-5 # base LR for the main transformer model
+  image_encoder_learning_rate: 1.0e-11 # lower LR to preserve pretrained CT encoder
+  weight_decay: 0.1 # stronger regularization for larger capacity
+  warmup_steps: 20
   gradient_clip: 1.0
 
   loss:
-    mse_weight: 0.0
-    pearson_weight: 0.0 # high weight to prevent profile collapse
+    mse_weight: 0.2
+    pearson_weight: 0.2 # high weight to prevent profile collapse
     pearson_gene_weight: 1.0
     variance_weight: 0
 
@@ -315,7 +315,7 @@ training:
   scheduler: "cosine" # "cosine" | "plateau" | "none"
 
   early_stopping:
-    patience: 30 # more patience — larger model takes longer to converge
+    patience: 50 # more patience — larger model takes longer to converge
     monitor: "val_pearson"
     mode: "max"
 
@@ -344,7 +344,7 @@ imaging:
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_64.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
