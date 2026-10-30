@@ -41,7 +41,7 @@ def run_epoch(
         if patch is not None:
             patch = patch.to(device)
 
-        out = model(ct, ct_patch=patch)
+        out = model(ct_features=ct, ct_patch=patch)
         loss_dict = criterion(out["predictions"], rna)
 
         total_loss += loss_dict["loss"].item()

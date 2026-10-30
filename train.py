@@ -34,6 +34,7 @@ import pandas as pd
 import torch
 import yaml
 
+from models.cnn import build_cnn_model
 from postprocess import postprocess
 from save_model_metrics import get_per_gene_metrics, save_model_metrics
 from utils.losses import RadiogenomicsLoss
@@ -43,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from statsmodels.stats.multitest import multipletests
 
-from models.radiogenomics_transformer import RadiogenomicsTransformer
+from models.radiogenomics_transformer import RadiogenomicsTransformer, build_transformer_model
 from utils.attention_analysis import run_attention_analysis
 from utils.data_utils import build_dataloaders, load_and_preprocess
 from utils.metrics import get_metrics_summary, print_and_save_metrics_summary
@@ -108,37 +109,6 @@ def shuffle_patch_map(patch_map, seed=0):
         rng.shuffle(perm)
 
     return {k: vals[perm[i]] for i, k in enumerate(keys)}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Model builder
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def build_model(
-    cfg: dict, feature_names: list, n_genes: int
-) -> RadiogenomicsTransformer:
-    mcfg = cfg["model"]
-    tcfg = cfg["tokenizer"]
-    icfg = cfg.get("imaging", {})
-    use_img = icfg.get("enabled", False) and mcfg.get("use_image_encoder", False)
-    model = RadiogenomicsTransformer(
-        feature_names=feature_names,
-        feature_groups=tcfg["feature_groups"],
-        n_genes=n_genes,
-        d_model=mcfg["d_model"],
-        nhead=mcfg["nhead"],
-        num_encoder_layers=mcfg["num_encoder_layers"],
-        num_decoder_layers=mcfg["num_decoder_layers"],
-        dim_feedforward=mcfg["dim_feedforward"],
-        dropout=mcfg["dropout"],
-        activation=mcfg.get("activation", "gelu"),
-        pos_encoding=mcfg.get("pos_encoding", "learned"),
-        use_image_encoder=use_img,
-        encoder_state_path=icfg.get("pretrained_encoder", None),
-        patch_size=mcfg.get("patch_size", 32),
-    )
-    return model
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
@@ -296,8 +266,14 @@ def main():
     )
 
     # ── Model ─────────────────────────────────────────────────────────────────
-    logger.info("Building model...")
-    model = build_model(cfg, meta["radiomic_names"], meta["n_genes"])
+    model_type = cfg["project"].get("model", "transformer")
+
+    logger.info(f"Building model: {model_type}")
+    if model_type == "transformer":
+        model = build_transformer_model(cfg, meta["radiomic_names"], meta["n_genes"])
+    else:
+        model = build_cnn_model(cfg, meta["n_genes"])
+
     logger.info(f"Model: {model}")
 
     # Run the test set on untrained model and save the results

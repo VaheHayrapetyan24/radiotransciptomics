@@ -190,7 +190,7 @@ class RadiogenomicsTransformer(nn.Module):
         dropout: float = 0.1,
         activation: str = "gelu",
         pos_encoding: str = "learned",
-        encoder_state_path: str | None = None,
+        image_encoder_state_path: str | None = None,
         use_image_encoder: bool = False,
         patch_size: int = 32,
     ):
@@ -263,9 +263,9 @@ class RadiogenomicsTransformer(nn.Module):
 
         self._init_weights()
 
-        if use_image_encoder and encoder_state_path != None:
+        if use_image_encoder and image_encoder_state_path != None:
             print("aaaaaaaaaaaaaaaaaaaaaaaa")
-            self.image_encoder.load_state_dict(torch.load(encoder_state_path, map_location="cpu")) # type: ignore
+            self.image_encoder.load_state_dict(torch.load(image_encoder_state_path, map_location="cpu")) # type: ignore
 
         #     sd = torch.load("pretrained_models/pretrained_encoder.pt", map_location="cpu")
         #     m_sd = self.image_encoder.state_dict()
@@ -292,6 +292,11 @@ class RadiogenomicsTransformer(nn.Module):
         return_attention: bool = False,
     ) -> dict[str, torch.Tensor]:
         """
+        Dimensions
+        ----------
+        B - Batch
+        G - num genes
+
         Parameters
         ----------
         ct_features     : (B, F_ct) — scaled radiomic feature vector
@@ -370,3 +375,31 @@ class RadiogenomicsTransformer(nn.Module):
             f"d_model={self.d_model}, "
             f"params={n:,})"
         )
+
+
+
+
+def build_transformer_model(
+    cfg: dict, feature_names: list, n_genes: int
+) -> RadiogenomicsTransformer:
+    mcfg = cfg["model"]
+    tcfg = cfg["tokenizer"]
+    icfg = cfg.get("imaging", {})
+    use_img = icfg.get("enabled", False) and mcfg.get("use_image_encoder", False)
+    model = RadiogenomicsTransformer(
+        feature_names=feature_names,
+        feature_groups=tcfg["feature_groups"],
+        n_genes=n_genes,
+        d_model=mcfg["d_model"],
+        nhead=mcfg["nhead"],
+        num_encoder_layers=mcfg["num_encoder_layers"],
+        num_decoder_layers=mcfg["num_decoder_layers"],
+        dim_feedforward=mcfg["dim_feedforward"],
+        dropout=mcfg["dropout"],
+        activation=mcfg.get("activation", "gelu"),
+        pos_encoding=mcfg.get("pos_encoding", "learned"),
+        use_image_encoder=use_img,
+        image_encoder_state_path=icfg.get("pretrained_encoder", None),
+        patch_size=mcfg.get("patch_size", 32),
+    )
+    return model

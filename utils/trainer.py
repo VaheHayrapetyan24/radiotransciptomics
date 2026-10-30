@@ -252,7 +252,7 @@ class Trainer:
 
             self.optimizer.zero_grad()
             try:
-                out = self.model(ct, ct_patch=patch)
+                out = self.model(ct_features=ct, ct_patch=patch)
                 loss_dict = self.criterion(out["predictions"], rna)
                 loss_dict["loss"].backward()
             except RuntimeError as e:
@@ -301,6 +301,16 @@ class Trainer:
             "pearson_loss": total_pearson / n_batches,
             "mean_per_sample_pearson": metrics["mean_per_sample_pearson"],
         }
+
+    def _augment_ct_patch(self, x):
+        # x: (2, D, H, W), ch0 = CT, ch1 = mask
+        for axis in (1, 2, 3):
+            if np.random.rand() < 0.5:
+                x = np.flip(x, axis=axis)
+        k = np.random.randint(0, 4)
+        plane = [(1, 2), (1, 3), (2, 3)][np.random.randint(0, 3)]
+        x = np.rot90(x, k=k, axes=plane)
+        return np.ascontiguousarray(x)
 
     # ── Validation epoch ──────────────────────────────────────────────────────
 
