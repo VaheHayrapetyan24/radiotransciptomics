@@ -176,6 +176,9 @@ class Trainer:
             total_steps=total_steps,
         )
 
+        # ── Augmentation ──────────────────────────────────────────────────────
+        self.augment_ct_patches = cfg["imaging"].get("augment_ct_patches", True)
+
         # ── Early stopping ────────────────────────────────────────────────────
         es_cfg = cfg["training"].get("early_stopping", {})
         self.early_stopping = EarlyStopping(
@@ -248,6 +251,8 @@ class Trainer:
             rna = batch["rnaseq"].to(self.device)
             patch = batch.get("ct_patch")
             if patch is not None:
+                if self.augment_ct_patches:
+                    patch = self.augment_ct_batch(patch)
                 patch = patch.to(self.device)
 
             self.optimizer.zero_grad()
@@ -302,15 +307,20 @@ class Trainer:
             "mean_per_sample_pearson": metrics["mean_per_sample_pearson"],
         }
 
-    def _augment_ct_patch(self, x):
-        # x: (2, D, H, W), ch0 = CT, ch1 = mask
-        for axis in (1, 2, 3):
-            if np.random.rand() < 0.5:
-                x = np.flip(x, axis=axis)
-        k = np.random.randint(0, 4)
-        plane = [(1, 2), (1, 3), (2, 3)][np.random.randint(0, 3)]
-        x = np.rot90(x, k=k, axes=plane)
-        return np.ascontiguousarray(x)
+    def augment_ct_batch(self, batch: torch.Tensor) -> torch.Tensor:
+        # batch: (B, 2, P, P, P), ch0 = CT, ch1 = mask
+        out = []
+        for ct in batch:  # ct: (2, P, P, P)
+            for dim in (1, 2, 3):
+                if torch.rand(1).item() < 0.5:
+                    ct = torch.flip(ct, dims=[dim])
+            k = torch.randint(0, 4, (1,)).item()
+            plane = [(1, 2), (1, 3), (2, 3)][torch.randint(0, 3, (1,)).item()]
+            ct = torch.rot90(ct, k=k, dims=plane)
+            out.append(ct)
+        res = torch.stack(out)
+        # print(f"Batch shape before {batch.shape}, after {res.shape}")
+        return res
 
     # ── Validation epoch ──────────────────────────────────────────────────────
 

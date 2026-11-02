@@ -281,7 +281,7 @@ model:
   num_encoder_layers: 1
   num_decoder_layers: 1
   dim_feedforward: 512
-  dropout: 0.15 # slightly higher to fight overfitting at larger capacity
+  dropout: 0.1 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"
   # output_dim: 1000 # matches n_hvg
 
@@ -297,12 +297,12 @@ model:
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
-  epochs: 150
-  batch_size: 16 # GPU has headroom; doubles throughput
+  epochs: 300
+  batch_size: 8 # GPU has headroom; doubles throughput
   learning_rate: 5.0e-5 # base LR for the main transformer model
-  image_encoder_learning_rate: 1.0e-11 # lower LR to preserve pretrained CT encoder
+  image_encoder_learning_rate: 1.0e-9 # lower LR to preserve pretrained CT encoder
   weight_decay: 0.1 # stronger regularization for larger capacity
-  warmup_steps: 20
+  warmup_steps: 50
   gradient_clip: 1.0
 
   loss:
@@ -341,10 +341,12 @@ evaluation:
 imaging:
   enabled: true # CT patches are pre-extracted and ready
 
+  augment_ct_patches: true # rotate patches before feeding them fir training
+
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64_new.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
@@ -358,7 +360,7 @@ imaging:
 
 # ── Attention Analysis ────────────────────────────────────────────────────────
 attention:
-  save_maps: true
+  save_maps: false
   output_dir: "attention_maps"
   # aggregate_heads: "mean"       # "mean" | "last" | "all". not used for now
   top_k_radiomic: 10 # top-K radiomic tokens per gene for reporting

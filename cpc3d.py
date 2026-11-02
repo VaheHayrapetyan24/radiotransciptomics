@@ -239,7 +239,7 @@ def pretrain_cpc(volume_paths, encoder, feat_dim=256, patches_per_side=4,
 
         if tot_loss < best:
             best = tot_loss
-            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc_idri_64.pt")
+            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc_idri_64_neww.pt")
 
         if early_stopping(-tot_loss, epoch):
             print("early stopping")
