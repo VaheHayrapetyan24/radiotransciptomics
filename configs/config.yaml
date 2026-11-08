@@ -4,20 +4,20 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 500
+  seed: 42
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
 data:
   # Paths — update to your local copies
   ct_features_path: "data/ct_semantic_clinical_features.csv" # 70 features: 47 semantic (AIM XML) + 23 clinical, 130 patients
-  rnaseq_path: "data/rnaseq_normalized.csv" # log2(x+1) normalized, patients×genes
+  rnaseq_path: "data/rnaseq_log10_normalized.csv" # log2(x+1) normalized, patients×genes
   sample_id_col: "Case ID"
 
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 1000 # top N highly variable genes for output target (max 22126). 0 means use the cancer genes from OncoKB
+  n_hvg: 1000 # top N highly variable genes for output target (max 22126)
   use_pca_output: false # if true, compress RNA-Seq with PCA first
   pca_components: 64 # used only if use_pca_output: true
 
@@ -33,7 +33,7 @@ tokenizer:
   feature_groups:
     # ── Clinical / genomic covariates ────────────────────────────────────────
     - name: "clinical_demographics"
-      enabled: true
+      enabled: false
       keywords:
         [
           "age",
@@ -44,7 +44,7 @@ tokenizer:
         ]
 
     - name: "clinical_pathology"
-      enabled: true
+      enabled: false
       keywords:
         [
           "histology_adeno",
@@ -62,7 +62,7 @@ tokenizer:
 
     # ── Nodule location and lobe ──────────────────────────────────────────────
     - name: "nodule_location"
-      enabled: false
+      enabled: true
       keywords:
         [
           "axial_peripheral",
@@ -144,7 +144,7 @@ tokenizer:
         ]
 
     - name: "radiomics_firstorder"
-      enabled: true
+      enabled: false
       keywords:
         [
           "RadiomicsFirstOrder_10Percentile",
@@ -281,7 +281,7 @@ model:
   num_encoder_layers: 1
   num_decoder_layers: 1
   dim_feedforward: 512
-  dropout: 0.1 # slightly higher to fight overfitting at larger capacity
+  dropout: 0.15 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"
   # output_dim: 1000 # matches n_hvg
 
@@ -298,17 +298,17 @@ model:
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
   epochs: 300
-  batch_size: 8 # GPU has headroom; doubles throughput
-  learning_rate: 5.0e-5 # base LR for the main transformer model
+  batch_size: 16 # GPU has headroom; doubles throughput
+  learning_rate: 5.0e-5 # slightly lower for larger model — avoids early divergence
   image_encoder_learning_rate: 1.0e-9 # lower LR to preserve pretrained CT encoder
-  weight_decay: 0.1 # stronger regularization for larger capacity
-  warmup_steps: 50
+  weight_decay: 1.0e-4 # stronger regularization for larger capacity
+  warmup_steps: 300
   gradient_clip: 1.0
 
   loss:
     mse_weight: 0.2
     pearson_weight: 0.2 # high weight to prevent profile collapse
-    pearson_gene_weight: 1.0
+    pearson_gene_weight: 0.8
     variance_weight: 0
 
   optimizer: "adamw"
@@ -320,6 +320,7 @@ training:
     mode: "max"
 
   num_workers: 4 # parallel CPU data loading — set to 0 if you see multiprocessing errors
+  kfold: 1 # run 5-fold cross-validation by default; set to 1 for a single train/val/test split
   checkpoint_dir: "checkpoints"
   log_dir: "logs"
 
@@ -335,18 +336,17 @@ evaluation:
       "spearman_per_gene",
       "r2_per_gene",
     ]
-  # metagene_alignment: true # project predictions to metagene space and score
 
 # ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
 imaging:
   enabled: true # CT patches are pre-extracted and ready
 
-  augment_ct_patches: true # rotate patches before feeding them fir training
+  augment_ct_patches: false # rotate patches before feeding them fir training
 
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64_new.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64_4_layer.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
@@ -360,7 +360,7 @@ imaging:
 
 # ── Attention Analysis ────────────────────────────────────────────────────────
 attention:
-  save_maps: false
+  save_maps: true
   output_dir: "attention_maps"
   # aggregate_heads: "mean"       # "mean" | "last" | "all". not used for now
   top_k_radiomic: 10 # top-K radiomic tokens per gene for reporting

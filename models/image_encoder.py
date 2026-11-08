@@ -94,22 +94,32 @@ class CTImageEncoder(nn.Module):
         self.patch_size = patch_size
 
         # ── Stem ──────────────────────────────────────────────────────────────
-        # (B,1,32,32,32) → (B,16,16,16,16) after pool
+        # (B,2,64,64,64)
         self.stem = nn.Sequential(
             nn.Conv3d(in_channels, 16, kernel_size=3, stride=1, padding=1, bias=False),
             nn.BatchNorm3d(16),
             nn.ReLU(inplace=True),
-            nn.MaxPool3d(kernel_size=2, stride=2),   # /2 → (B,16,16,16,16)
+            nn.MaxPool3d(kernel_size=2, stride=2),   # /2 → (B,16,32,32,32)
         )
 
         # ── Residual blocks ───────────────────────────────────────────────────
         self.layer1 = ResBlock3D(16, 32, stride=2)   # → (B,32,8,8,8)
         self.layer2 = ResBlock3D(32, 64, stride=2)   # → (B,64,4,4,4)
+        self.layer3 = ResBlock3D(64, 128, stride=2)   # → (B,128,2,2,2)
+        self.layer4 = ResBlock3D(128, 256, stride=2)   # → (B,128,2,2,2)
+
+
+        # ── Global average pooling + projection ───────────────────────────────
+        # self.pool    = nn.AdaptiveAvgPool3d(1)        # → (B,128,1,1,1)
+        # self.dropout = nn.Dropout(dropout)
+        # self.proj    = nn.Linear(128, d_model)
+
+        # self.norm    = nn.LayerNorm(d_model)
 
         # ── Global average pooling + projection ───────────────────────────────
         self.pool    = nn.AdaptiveAvgPool3d(1)        # → (B,64,1,1,1)
         self.dropout = nn.Dropout(dropout)
-        self.proj    = nn.Linear(64, d_model)
+        self.proj    = nn.Linear(256, d_model)
 
         self._init_weights()
 
@@ -132,10 +142,13 @@ class CTImageEncoder(nn.Module):
         x = self.stem(x)    # (B, 16, D/2, H/2, W/2)
         x = self.layer1(x)  # (B, 32, D/4, H/4, W/4)
         x = self.layer2(x)  # (B, 64, D/8, H/8, W/8)
+        x = self.layer3(x)
+        x = self.layer4(x)
         x = self.pool(x)    # (B, 64, 1, 1, 1)
         x = x.flatten(1)    # (B, 64)
         x = self.dropout(x)
         x = self.proj(x)    # (B, d_model)
+        # x = self.norm(x)
         return x
 
     def count_parameters(self) -> int:

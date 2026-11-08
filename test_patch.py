@@ -17,7 +17,7 @@ import os
 
 for n in [3]:
 # for n in [23, 133, 149, 151, 152, 157, 160]:
-    npy_path = f"./data/ct_patches_64/R01-{n:03d}.npy"
+    npy_path = f"./data/ct_patches_128/R01-{n:03d}.npy"
     if not os.path.exists(npy_path):
         print(f"File not found: {npy_path}, skipping.")
         continue
@@ -65,3 +65,10 @@ for n in [3]:
 
     plt.ioff()
     plt.show()
+
+# Save the middle slice from each channel for one quick export
+    # os.makedirs("./temp", exist_ok=True)
+    # for i in range(vol.shape[1]):
+    #     plt.imsave(f"./temp/ct_{i}.png", vol[0, i], cmap="gray")
+    #     plt.imsave(f"./temp/mask_{i}.png", vol[1, i], cmap="gray")
+    #     print("Saved ./temp/i_ct.png and /temp/i_mask.png")

@@ -64,7 +64,7 @@ class GroupProjection(nn.Module):
             nn.GELU(),
             nn.Linear(d_model, d_model),
             nn.LayerNorm(d_model),
-            nn.Dropout(dropout),
+            # nn.Dropout(dropout),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
