@@ -7,13 +7,17 @@ cross-modal translation pipeline.
   ct_features_path  : per-patient semantic / clinical feature CSV
   radiomic_features : per-patient PyRadiomics feature CSV
   rnaseq_path       : RNA-Seq, either the raw GEO file (genes × patients,
-                      log2(x+1) applied) or a pre-processed CSV (patients × genes)
+                      log(x+1) applied) or a pre-processed CSV (patients × genes).
+                      In the GEO file an NA means the gene was below the detection
+                      cutoff (no zeros are ever reported), so NA is treated as
+                      "not detected": filled with 0 and tracked in a detection mask.
 
 Pipeline
   1. ``load_aligned_data``   — load + align on patient ID (no fitting of anything)
   2. ``make_single_split`` / ``make_kfold_splits`` — index splits
-  3. ``build_split_datasets`` — gene selection, imputation and scaling fitted on
-                               the TRAIN indices only, then Dataset objects
+  3. ``build_split_datasets`` — detection filter, gene selection, imputation and
+                               scaling fitted on the TRAIN indices only, then
+                               Dataset objects
   4. ``build_dataloaders``
 """
 
@@ -137,16 +141,19 @@ def random_flip_rot90(patch: torch.Tensor) -> torch.Tensor:
 
 def load_rnaseq(
     rnaseq_path: str,
-    log2_normalize: bool = True,
+    log_base: float | None = 2,
     fill_nan_value: float = 0.0,
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Load RNA-Seq as a (patients × genes) DataFrame indexed by patient ID.
 
     Format A — raw GEO file (genes as rows, patients as columns): transposed,
-               log2(x+1) applied.
+               log_base(x+1) applied (``log_base=None`` skips the log).
     Format B — pre-processed CSV (patients as rows): loaded as is.
-    NaNs are filled with ``fill_nan_value`` in both cases.
+
+    Returns (expression, detected): NaNs in ``expression`` are filled with
+    ``fill_nan_value``; ``detected`` is the boolean mask of non-NaN entries
+    before filling (used for the detection-rate gene filter).
     """
     logger.info(f"Loading RNA-Seq from {rnaseq_path}")
     path = str(rnaseq_path)
@@ -163,17 +170,19 @@ def load_rnaseq(
     else:
         logger.info("  Detected raw GEO format (genes × patients) → transposing")
         rna = rna.T
-        if log2_normalize:
-            logger.info("  Applying log2(x + 1) normalization")
-            rna = np.log2(rna + 1)
+        if log_base:
+            logger.info(f"  Applying log{log_base:g}(x + 1)")
+            rna = np.log1p(rna) / np.log(log_base)
 
     rna.index.name = "Case ID"
-    n_nan = int(rna.isna().sum().sum())
+    detected = rna.notna()
+    n_nan = int((~detected).values.sum())
     if n_nan:
-        logger.info(f"  Filling {n_nan:,} NaN values with {fill_nan_value}")
+        logger.info(f"  {n_nan:,} NA values ({n_nan / rna.size:.0%}) treated as not detected "
+                    f"→ filled with {fill_nan_value}")
         rna = rna.fillna(fill_nan_value)
     logger.info(f"  Shape (patients × genes): {rna.shape}")
-    return rna
+    return rna, detected
 
 
 def load_ct_features(
@@ -254,7 +263,7 @@ def load_aligned_data(
     radiomic_features_path: str,
     rnaseq_path:            str,
     patient_id_col:         str   = "Case ID",
-    log2_normalize:         bool  = True,
+    log_base:               float | None = 2,
     fill_nan_value:         float = 0.0,
 ) -> Dict:
     """
@@ -262,10 +271,11 @@ def load_aligned_data(
     Nothing is fitted here (no gene selection, imputation or scaling), so the
     result can be reused to build several splits (e.g. k-fold CV).
 
-    Returns dict with keys: ct_arr, rna_arr, sample_ids, gene_names, radiomic_names.
+    Returns dict with keys: ct_arr, rna_arr, rna_detected, sample_ids, gene_names,
+    radiomic_names.
     """
-    rna_df = load_rnaseq(rnaseq_path, log2_normalize=log2_normalize,
-                         fill_nan_value=fill_nan_value)
+    rna_df, detected_df = load_rnaseq(rnaseq_path, log_base=log_base,
+                                      fill_nan_value=fill_nan_value)
     ct_df = load_ct_features(ct_features_path, patient_id_col)
     radiomics_df = load_radiomic_features(radiomic_features_path, patient_id_col)
 
@@ -281,6 +291,7 @@ def load_aligned_data(
 
     feat_df = ct_df.loc[common_ids].join(radiomics_df.loc[common_ids])
     rna_df = rna_df.loc[common_ids]
+    detected_df = detected_df.loc[common_ids]
 
     n_nan = int(feat_df.isna().sum().sum())
     if n_nan:
@@ -289,6 +300,7 @@ def load_aligned_data(
     return {
         "ct_arr":         feat_df.to_numpy(dtype=np.float32),
         "rna_arr":        rna_df.to_numpy(dtype=np.float32),
+        "rna_detected":   detected_df.to_numpy(dtype=bool),
         "sample_ids":     list(common_ids),
         "gene_names":     list(rna_df.columns),
         "radiomic_names": list(feat_df.columns),
@@ -359,23 +371,36 @@ def preprocess_split(
     rnaseq_scaler:   str = "standard",
     n_hvg:           int = 2000,
     cancer_gene_list_path: Optional[str] = None,
+    min_detected_frac: float = 0.0,
 ) -> Dict:
     """
-    Gene selection, imputation and scaling fitted on the train indices only.
+    Gene filtering/selection, imputation and scaling fitted on the train indices only.
 
-    ``n_hvg == 0`` selects the OncoKB cancer genes instead of HVGs.
+    1. Keep genes detected (non-NA in the raw data) in at least
+       ``min_detected_frac`` of the TRAIN patients.
+    2. Among those, ``n_hvg`` most variable genes on train, or the OncoKB cancer
+       genes when ``n_hvg == 0``.
     Returns a dict of numpy arrays per split (val entries are None when idx_val
     is empty) plus the fitted objects and selected names.
     """
     ct_arr, rna_arr = data["ct_arr"], data["rna_arr"]
 
+    detected = data.get("rna_detected")
+    if detected is not None and min_detected_frac > 0:
+        keep = np.flatnonzero(detected[idx_train].mean(axis=0) >= min_detected_frac)
+        logger.info(f"Detection filter (≥{min_detected_frac:.0%} of train patients): "
+                    f"{len(keep)} / {rna_arr.shape[1]} genes")
+    else:
+        keep = np.arange(rna_arr.shape[1])
+
     if n_hvg == 0:
         if not cancer_gene_list_path:
             raise ValueError("n_hvg == 0 requires data.cancer_gene_list")
-        gene_idx = select_cancer_gene_idx(data["gene_names"], cancer_gene_list_path)
+        sub = select_cancer_gene_idx([data["gene_names"][i] for i in keep], cancer_gene_list_path)
     else:
-        gene_idx = select_hvg_idx(rna_arr[idx_train], n_hvg)
-        logger.info(f"Selected {len(gene_idx)} HVGs (on train) from {rna_arr.shape[1]} genes")
+        sub = select_hvg_idx(rna_arr[np.ix_(idx_train, keep)], n_hvg)
+        logger.info(f"Selected {len(sub)} HVGs (on train) from {len(keep)} genes")
+    gene_idx = keep[sub]
     gene_names = [data["gene_names"][i] for i in gene_idx]
     rna_arr = rna_arr[:, gene_idx]
 
@@ -404,6 +429,7 @@ def build_split_datasets(
     rnaseq_scaler:   str = "standard",
     n_hvg:           int = 2000,
     cancer_gene_list_path: Optional[str] = None,
+    min_detected_frac: float = 0.0,
     patch_map:       Optional[Dict[str, str]] = None,
     train_transform: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
 ) -> Tuple[RadiogenomicsDataset, Optional[RadiogenomicsDataset], RadiogenomicsDataset, Dict]:
@@ -413,7 +439,7 @@ def build_split_datasets(
     """
     logger.info(f"Split: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
     p = preprocess_split(data, idx_train, idx_val, idx_test, radiomic_scaler,
-                         rnaseq_scaler, n_hvg, cancer_gene_list_path)
+                         rnaseq_scaler, n_hvg, cancer_gene_list_path, min_detected_frac)
     sample_ids = data["sample_ids"]
 
     def make_ds(split, idx, transform=None):

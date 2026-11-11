@@ -445,6 +445,7 @@ def main():
         radiomic_features_path=icfg["radiomics_csv"],
         rnaseq_path=dcfg["rnaseq_path"],
         patient_id_col=dcfg.get("sample_id_col", "Case ID"),
+        log_base=dcfg.get("rnaseq_log_base", 10),
     )
     n_samples = len(data["sample_ids"])
     logger.info(f"Dataset: {n_samples} samples | {len(data['radiomic_names'])} features | "
@@ -490,6 +491,7 @@ def main():
             rnaseq_scaler=dcfg.get("rnaseq_scaler", "standard"),
             n_hvg=dcfg.get("n_hvg", 2000),
             cancer_gene_list_path=dcfg.get("cancer_gene_list"),
+            min_detected_frac=dcfg.get("min_detected_frac", 0.0),
             patch_map=patch_map,
             train_transform=train_transform,
         )

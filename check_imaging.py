@@ -213,6 +213,7 @@ def main():
         radiomic_features_path = icfg["radiomics_csv"],
         rnaseq_path            = dcfg["rnaseq_path"],
         patient_id_col         = dcfg.get("sample_id_col", "Case ID"),
+        log_base               = dcfg.get("rnaseq_log_base", 10),
     )
     covered_ids = [s for s in data["sample_ids"] if s in patch_map]
     if len(covered_ids) < len(data["sample_ids"]):
@@ -220,12 +221,13 @@ def main():
                        f"{sorted(set(data['sample_ids']) - set(covered_ids))}")
     keep = np.array([s in patch_map for s in data["sample_ids"]])
     data = {**data, "ct_arr": data["ct_arr"][keep], "rna_arr": data["rna_arr"][keep],
-            "sample_ids": covered_ids}
+            "rna_detected": data["rna_detected"][keep], "sample_ids": covered_ids}
     splits = make_single_split(len(covered_ids), dcfg.get("train_frac", 0.85),
                                dcfg.get("val_frac", 0.0), dcfg.get("test_frac", 0.15), seed)
     train_ds, val_ds, test_ds, meta = build_split_datasets(
         data, *splits, n_hvg=dcfg.get("n_hvg", 1000),
-        cancer_gene_list_path=dcfg.get("cancer_gene_list"), patch_map=patch_map,
+        cancer_gene_list_path=dcfg.get("cancer_gene_list"),
+        min_detected_frac=dcfg.get("min_detected_frac", 0.0), patch_map=patch_map,
     )
 
     for split_name, ds in [("train", train_ds), ("val", val_ds), ("test", test_ds)]:

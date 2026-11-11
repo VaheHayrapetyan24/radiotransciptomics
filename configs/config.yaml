@@ -11,7 +11,12 @@ project:
 data:
   # Paths — update to your local copies
   ct_features_path: "data/ct_semantic_clinical_features.csv" # 70 features: 47 semantic (AIM XML) + 23 clinical, 130 patients
-  rnaseq_path: "data/rnaseq_log10_normalized.csv" # pre-normalized, patients×genes (check log base: file name says log10)
+  # Raw GEO file (genes × patients). NA = below the detection cutoff (no zeros are ever
+  # reported), so NA → 0 after log(x+1) and genes are filtered by detection rate per fold.
+  # Old pre-filtered file (genes with no NA only, 5322 genes): data/rnaseq_log10_normalized.csv
+  rnaseq_path: "data/GSE103584_R01_NSCLC_RNAseq.txt"
+  rnaseq_log_base: 10 # log base for log(x+1) of the raw file; irrelevant after per-gene standardisation
+  min_detected_frac: 0.7 # keep genes detected (non-NA) in ≥ this fraction of TRAIN patients (Zhou 2018 used 0.7)
   sample_id_col: "Case ID"
   cancer_gene_list: "data/cancerGeneList.csv" # OncoKB list, used when n_hvg: 0
 
@@ -292,8 +297,8 @@ training:
   epochs: 100
   batch_size: 16 # train loader drops the last incomplete batch (per-gene Pearson loss)
   learning_rate: 5.0e-5
-  freeze_image_encoder: true # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
-  image_encoder_learning_rate: 1.0e-5 # used only when freeze_image_encoder: false
+  freeze_image_encoder: false # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
+  image_encoder_learning_rate: 5.0e-5 # used only when freeze_image_encoder: false
   weight_decay: 1.0e-4
   warmup_frac: 0.1 # linear warmup over this fraction of all steps, then cosine decay
   gradient_clip: 1.0
@@ -334,7 +339,7 @@ imaging:
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
+  # pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
