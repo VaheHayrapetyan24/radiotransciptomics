@@ -44,6 +44,8 @@ def postprocess(
 
     print_and_save_metrics_summary(test_metrics_significant, output_dir=postprocess_dir, split="test")
 
+    return test_metrics_significant
+
 
 
 

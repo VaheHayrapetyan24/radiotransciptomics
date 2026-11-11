@@ -34,7 +34,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import KFold, train_test_split
 from sklearn.preprocessing import RobustScaler, StandardScaler, MinMaxScaler
 from torch.utils.data import Dataset, DataLoader
 
@@ -334,7 +334,8 @@ def load_and_preprocess(
     patch_map:         Optional[Dict[str, str]] = None,
 ) -> Tuple[RadiogenomicsDataset, RadiogenomicsDataset, RadiogenomicsDataset, Dict]:
     """
-    Full preprocessing pipeline. Returns (train_ds, val_ds, test_ds, meta).
+    Full preprocessing pipeline (single train/val/test split).
+    Returns (train_ds, val_ds, test_ds, meta).
 
     meta dict contains:
         gene_names      : List[str]
@@ -346,13 +347,46 @@ def load_and_preprocess(
         n_genes         : int
         sample_ids      : List[str]  (all aligned IDs, in order)
     """
-    # sample_id_col is an alias for patient_id_col — prefer it if explicitly provided
-    if sample_id_col is not None:
-        patient_id_col = sample_id_col
-
     assert abs(train_frac + val_frac + test_frac - 1.0) < 1e-6, \
         "train/val/test fractions must sum to 1.0"
 
+    data = load_aligned_data(
+        ct_features_path=ct_features_path,
+        radiomic_features_path=radiomic_features_path,
+        rnaseq_path=rnaseq_path,
+        patient_id_col=sample_id_col or patient_id_col,
+        n_hvg=n_hvg,
+        log2_normalize=log2_normalize,
+        fill_nan_value=fill_nan_value,
+    )
+
+    idx_train, idx_val, idx_test = make_single_split(
+        len(data["sample_ids"]), train_frac, val_frac, test_frac, seed)
+
+    return build_split_datasets(
+        data, idx_train, idx_val, idx_test,
+        radiomic_scaler=radiomic_scaler,
+        rnaseq_scaler=rnaseq_scaler,
+        patch_map=patch_map,
+    )
+
+
+def load_aligned_data(
+    ct_features_path:       str,
+    radiomic_features_path: str,
+    rnaseq_path:            str,
+    patient_id_col:         str   = "Case ID",
+    n_hvg:                  int   = 2000,
+    log2_normalize:         bool  = True,
+    fill_nan_value:         float = 0.0,
+) -> Dict:
+    """
+    Load CT/radiomic features and RNA-Seq, align on patient ID, select genes and
+    drop rows with NaN features. No splitting or scaling happens here, so the
+    result can be reused to build several splits (e.g. k-fold CV).
+
+    Returns dict with keys: ct_arr, rna_arr, sample_ids, gene_names, radiomic_names.
+    """
     # ── Load RNA-Seq ──────────────────────────────────────────────────────────
     rna_df = load_rnaseq(rnaseq_path,
                          log2_normalize=log2_normalize,
@@ -412,17 +446,80 @@ def load_and_preprocess(
                 f"{merged_arr.shape[1]} CT features | "
                 f"{rna_arr.shape[1]} genes")
 
-    # ── Train / Val / Test split ──────────────────────────────────────────────
-    n       = len(sample_ids)
-    indices = np.arange(n)
+    return {
+        "ct_arr":         merged_arr,
+        "rna_arr":        rna_arr,
+        "sample_ids":     sample_ids,
+        "gene_names":     gene_names,
+        "radiomic_names": radiomic_names,
+    }
 
+
+def make_single_split(
+    n_samples:  int,
+    train_frac: float,
+    val_frac:   float,
+    test_frac:  float,
+    seed:       int = 42,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Single random train/val/test split by the configured fractions."""
     idx_trainval, idx_test = train_test_split(
-        indices, test_size=test_frac, random_state=seed)
+        np.arange(n_samples), test_size=test_frac, random_state=seed)
     idx_train, idx_val = train_test_split(
         idx_trainval,
         test_size=val_frac / (train_frac + val_frac),
         random_state=seed,
     )
+    return idx_train, idx_val, idx_test
+
+
+def make_kfold_splits(
+    n_samples:  int,
+    n_folds:    int,
+    train_frac: float,
+    val_frac:   float,
+    seed:       int = 42,
+) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """
+    K-fold CV splits. The data is partitioned into ``n_folds`` disjoint test
+    folds (each patient is tested exactly once). For each fold, the remaining
+    patients are split into train/val with the same train:val ratio as in the
+    config (val share = val_frac / (train_frac + val_frac)).
+
+    Returns a list of (idx_train, idx_val, idx_test) per fold.
+    """
+    if n_folds < 2:
+        raise ValueError(f"n_folds must be >= 2, got {n_folds}")
+
+    val_share = val_frac / (train_frac + val_frac)
+    kf = KFold(n_splits=n_folds, shuffle=True, random_state=seed)
+
+    splits = []
+    for fold, (idx_trainval, idx_test) in enumerate(kf.split(np.arange(n_samples))):
+        idx_train, idx_val = train_test_split(
+            idx_trainval, test_size=val_share, random_state=seed + fold)
+        splits.append((idx_train, idx_val, idx_test))
+        logger.info(f"Fold {fold}: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
+    return splits
+
+
+def build_split_datasets(
+    data:            Dict,
+    idx_train:       np.ndarray,
+    idx_val:         np.ndarray,
+    idx_test:        np.ndarray,
+    radiomic_scaler: str = "robust",
+    rnaseq_scaler:   str = "standard",
+    patch_map:       Optional[Dict[str, str]] = None,
+) -> Tuple[RadiogenomicsDataset, RadiogenomicsDataset, RadiogenomicsDataset, Dict]:
+    """
+    Fit scalers on the train indices only and build (train_ds, val_ds, test_ds, meta).
+    """
+    merged_arr     = data["ct_arr"]
+    rna_arr        = data["rna_arr"]
+    sample_ids     = data["sample_ids"]
+    gene_names     = data["gene_names"]
+    radiomic_names = data["radiomic_names"]
 
     logger.info(f"Split: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
 

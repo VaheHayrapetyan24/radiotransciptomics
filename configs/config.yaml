@@ -312,7 +312,6 @@ training:
     variance_weight: 0
 
   optimizer: "adamw"
-  scheduler: "cosine" # "cosine" | "plateau" | "none"
 
   early_stopping:
     patience: 50 # more patience — larger model takes longer to converge
@@ -320,7 +319,7 @@ training:
     mode: "max"
 
   num_workers: 4 # parallel CPU data loading — set to 0 if you see multiprocessing errors
-  kfold: 1 # run 5-fold cross-validation by default; set to 1 for a single train/val/test split
+  kfold: 5 # K-fold CV: K disjoint test folds, train:val from train_frac:val_frac (test_frac ignored). 1 = single split
   checkpoint_dir: "checkpoints"
   log_dir: "logs"
 
