@@ -4,7 +4,7 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 42
+  seed: 43
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
@@ -22,8 +22,8 @@ data:
   pca_components: 64 # used only if use_pca_output: true
 
   # Splits (stratified by histology if available)
-  train_frac: 0.75
-  val_frac: 0.10
+  train_frac: 0.83
+  val_frac: 0.02
   test_frac: 0.15
 
 # ── Tokenizer ─────────────────────────────────────────────────────────────────
@@ -277,9 +277,9 @@ tokenizer:
 # ── Model ─────────────────────────────────────────────────────────────────────
 model:
   d_model: 256 # upgraded from 128 — well within 6GB budget
-  nhead: 2 # attention heads (must divide d_model)
-  num_encoder_layers: 1
-  num_decoder_layers: 1
+  nhead: 4 # attention heads (must divide d_model)
+  num_encoder_layers: 8
+  num_decoder_layers: 8
   dim_feedforward: 512
   dropout: 0.15 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"

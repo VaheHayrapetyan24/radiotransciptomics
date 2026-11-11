@@ -24,6 +24,7 @@ class Cnn(nn.Module):
         self.d_model = d_model
         self.device = device
 
+        self.image_encoder_state_path = image_encoder_state_path
         self.image_encoder = CTImageEncoder(
             in_channels=2,   # ch0 = HU-windowed CT, ch1 = binary mask
             d_model=d_model,
@@ -39,8 +40,9 @@ class Cnn(nn.Module):
             nn.Linear(d_model, n_genes),
         )
 
-        if image_encoder_state_path is not None:
-            self.image_encoder.load_state_dict(torch.load(image_encoder_state_path, map_location="cpu")) # type: ignore
+    def load_pretrained(self):
+        if self.image_encoder_state_path is not None:
+            self.image_encoder.load_state_dict(torch.load(self.image_encoder_state_path, map_location="cpu")) # type: ignore
 
     def forward(
             self,

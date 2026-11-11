@@ -211,6 +211,7 @@ class RadiogenomicsTransformer(nn.Module):
 
         # ── Optional CT Image Encoder ───────────────────────────────────
         self.use_image_encoder = use_image_encoder
+        self.image_encoder_state_path = image_encoder_state_path
         if use_image_encoder:
             self.image_encoder = CTImageEncoder(
                 in_channels=2,   # ch0 = HU-windowed CT, ch1 = binary mask
@@ -263,15 +264,18 @@ class RadiogenomicsTransformer(nn.Module):
 
         self._init_weights()
 
-        if use_image_encoder and image_encoder_state_path != None:
-            print("aaaaaaaaaaaaaaaaaaaaaaaa")
-            self.image_encoder.load_state_dict(torch.load(image_encoder_state_path, map_location="cpu")) # type: ignore
+       
 
         #     sd = torch.load("pretrained_models/pretrained_encoder.pt", map_location="cpu")
         #     m_sd = self.image_encoder.state_dict()
         #     for k, v in sd.items():
         #         if v.ndim == 2:  # linear / embedding weights
         #             print(k, torch.equal(v, m_sd[k].cpu()))
+
+    def load_pretrained(self):
+        if self.use_image_encoder and self.image_encoder_state_path != None:
+            print("aaaaaaaaaaaaaaaaaaaaaaaa")
+            self.image_encoder.load_state_dict(torch.load(self.image_encoder_state_path, map_location="cpu")) # type: ignore
 
 
 

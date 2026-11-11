@@ -296,6 +296,9 @@ def main():
             meta=meta,
         )
 
+    # after null hypothesis load pretrained model if needed
+    model.load_pretrained()
+
     # ── Train ─────────────────────────────────────────────────────────────────
     if not args.eval_only:
         trainer = Trainer(

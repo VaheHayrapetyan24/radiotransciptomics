@@ -234,14 +234,18 @@ def pretrain_cpc(volume_paths, encoder, feat_dim=256, patches_per_side=4,
             tot_loss += loss.item()
             tot_acc += acc.item()
         scheduler.step()
-        print(f"epoch {epoch + 1}/{epochs}  loss={tot_loss / len(loader):.4f}  "
-              f"acc={tot_acc / len(loader):.3f}")
+        epoch_loss = tot_loss / len(loader)
+        epoch_acc = tot_acc / len(loader)
+        print(
+            f"epoch {epoch + 1}/{epochs}  loss={epoch_loss:.4f}  "
+            f"acc={epoch_acc:.3f}"
+        )
 
-        if tot_loss < best:
-            best = tot_loss
+        if epoch_loss < best:
+            best = epoch_loss
             torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc_idri_64_4_layer.pt")
 
-        if early_stopping(-tot_loss, epoch):
+        if early_stopping(-epoch_loss, epoch):
             print("early stopping")
             break
 
