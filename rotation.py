@@ -29,7 +29,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from utils.trainer import EarlyStopping
+from utils.ssl_common import make_loader, pretrain, ssl_arg_parser, volume_paths
 
 
 # ---------------------------------------------------------------------------
@@ -113,76 +113,26 @@ class Rotation3D(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 3. Pretraining loop (same shape as your SimCLR / CPC / RPL loops)
+# 3. Pretraining
 # ---------------------------------------------------------------------------
 
-def pretrain_rotation(volume_paths, encoder, feat_dim=256, epochs=100, batch_size=16,
-                      lr=1e-4, num_workers=4, device="cuda"):
-    dataset = RotationVolumeDataset(volume_paths)
-    loader = torch.utils.data.DataLoader(
-        dataset, batch_size=batch_size, shuffle=True,
-        num_workers=num_workers, drop_last=True,
-    )
-
-    rot = Rotation3D(encoder.to(device), feat_dim).to(device)
-    optimizer = torch.optim.AdamW(rot.parameters(), lr=lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-
-    rot.train()
-    best = 9999.0
-    early_stopping = EarlyStopping(patience=70)
-    
-    for epoch in range(epochs):
-        tot_loss = tot_acc = 0.0
-        for x, y in loader:
-            loss, acc = rot(x.to(device), y.to(device))
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            tot_loss += loss.item()
-            tot_acc += acc.item()
-        scheduler.step()
-
-
-        epoch_loss = tot_loss / len(loader)
-        epoch_acc = tot_acc / len(loader)
-        print(
-            f"epoch {epoch + 1}/{epochs}  loss={epoch_loss:.4f}  "
-            f"acc={epoch_acc:.3f}"
-        )
-        # chance level: loss ln(10) = 2.303, accuracy 0.10
-        print(f"epoch {epoch + 1}/{epochs}  loss={tot_loss / len(loader):.4f}  "
-              f"acc={tot_acc / len(loader):.3f}")
-
-        if epoch_loss < best:
-            best = epoch_loss
-            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt")
-
-        if early_stopping(-epoch_loss, epoch):
-            print("early stopping")
-            break
-
-    return rot.encoder          # drop the head, keep only the encoder
-
-
-# ---------------------------------------------------------------------------
-# Usage:
-#
-#   from pathlib import Path
-#   from models.image_encoder import CTImageEncoder
-#
-#   volume_paths = list(Path("data/ssl_ct_patches").glob("*.npy"))   # (2, 64, 64, 64) volumes
-#   encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=64, dropout=0.15)
-#   encoder = pretrain_rotation(volume_paths, encoder, feat_dim=256, epochs=130)
-#   torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_rotation.pt")
-# ---------------------------------------------------------------------------
+def pretrain_rotation(paths, encoder, save_path, feat_dim=256, epochs=100, batch_size=16,
+                      lr=1e-4, patience=70, num_workers=4, device="cuda"):
+    loader = make_loader(RotationVolumeDataset(paths), batch_size, num_workers)
+    # chance level: loss ln(10) = 2.303, accuracy 0.10
+    return pretrain(Rotation3D(encoder, feat_dim), loader, epochs, save_path,
+                    lr=lr, patience=patience, device=device)
 
 
 if __name__ == "__main__":
-    from pathlib import Path
+    import logging
     from models.image_encoder import CTImageEncoder
 
-    volume_paths = list(Path("data/ssl_ct_idri_64").glob("*.npy"))  # (C, D, D, D) cubes
-    # D // patches_per_side is the edge length g of the patches the encoder will see.
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
+    args = ssl_arg_parser("3D rotation pretraining",
+                          "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt",
+                          patience=70).parse_args()
     encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=64, dropout=0.1)
-    encoder = pretrain_rotation(volume_paths, encoder, feat_dim=256, epochs=2000)
+    pretrain_rotation(volume_paths(args.data_dir), encoder, args.save_path, epochs=args.epochs,
+                      batch_size=args.batch_size, lr=args.lr, patience=args.patience,
+                      num_workers=args.num_workers, device=args.device)

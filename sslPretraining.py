@@ -10,7 +10,6 @@ Requirements: torch, torchvision (optional), numpy
 """
 
 import random
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -18,6 +17,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from models.image_encoder import CTImageEncoder
+from utils.ssl_common import make_loader, pretrain, ssl_arg_parser, volume_paths
 
 # ---------------------------------------------------------------------------
 # 1. AUGMENTATIONS FOR 3D VOLUMES
@@ -124,129 +124,64 @@ def nt_xent_loss(z1: torch.Tensor, z2: torch.Tensor, temperature: float = 0.5):
 
 
 # ---------------------------------------------------------------------------
-# 5. STAGE 1 TRAINING LOOP (pretraining, no RNA-seq / labels used)
+# 5. STAGE 1: pretraining on unlabeled volumes (no RNA-seq needed)
 # ---------------------------------------------------------------------------
 
 class UnlabeledVolumeDataset(torch.utils.data.Dataset):
-    """
-    Wrap whatever loading logic you already use for CT/histology volumes.
-    This dataset only needs the images -- it can include ALL your TCIA
-    volumes, not just the 116-130 that have matched RNA-seq.
-    """
+    """Returns two independently augmented views of the same 2-channel (CT + mask) volume.
+    Can include ALL CT volumes, not just the ones with matched RNA-seq."""
+
     def __init__(self, volume_paths, augment: RandomAugment3D):
-        self.paths = volume_paths
+        self.paths = list(volume_paths)
         self.augment = augment
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, idx):
-        volume = self._load_volume(self.paths[idx])   # -> (C, D, H, W) tensor
-        view1 = np.array([volume[0], np.zeros_like(volume[1])])
-        view2 = np.array([np.zeros_like(volume[0]), volume[1]])
-
-        # view2 = self.augment(volume)                   # independent augmentation
-        return view1, view2
-
-    def _load_volume(self, path):
-        return np.load(path)
+        volume = np.load(self.paths[idx]).astype(np.float32)   # (C, D, H, W)
+        return (torch.from_numpy(self.augment(volume)),
+                torch.from_numpy(self.augment(volume)))
 
 
-def pretrain_encoder(
-    volume_paths,
-    epochs=100,
-    batch_size=16,
-    lr=3e-4,
-    feature_dim=256,
-    device="cuda",
-):
-    augment = RandomAugment3D(crop_size=(64, 64, 64))
-    dataset = UnlabeledVolumeDataset(volume_paths, augment)
-    loader = torch.utils.data.DataLoader(
-        dataset, batch_size=batch_size, shuffle=True,
-        num_workers=4, drop_last=True,
-    )
+class SimCLR3D(nn.Module):
+    """Encoder + projection head trained with NT-Xent; keep only ``encoder`` afterwards."""
 
-    encoder = CTImageEncoder(
-        in_channels=2,
-        d_model=256,
-        patch_size=64,
-        dropout=0.15
-    ).to(device)
-    proj_head = ProjectionHead(in_dim=feature_dim).to(device)
+    def __init__(self, encoder: nn.Module, feature_dim: int = 256, temperature: float = 0.5):
+        super().__init__()
+        self.encoder = encoder
+        self.proj_head = ProjectionHead(in_dim=feature_dim)
+        self.temperature = temperature
 
-    optimizer = torch.optim.AdamW(
-        list(encoder.parameters()) + list(proj_head.parameters()),
-        lr=lr, weight_decay=1e-4,
-    )
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    def forward(self, view1: torch.Tensor, view2: torch.Tensor):
+        z1 = self.proj_head(self.encoder(view1))
+        z2 = self.proj_head(self.encoder(view2))
+        return nt_xent_loss(z1, z2, self.temperature), None
 
-    encoder.train()
-    proj_head.train()
-    for epoch in range(epochs):
-        total_loss = 0.0
-        for view1, view2 in loader:
-            view1, view2 = view1.to(device), view2.to(device)
 
-            h1, h2 = encoder(view1), encoder(view2)
-            z1, z2 = proj_head(h1), proj_head(h2)
-
-            loss = nt_xent_loss(z1, z2)
-
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            total_loss += loss.item()
-
-        scheduler.step()
-        print(f"epoch {epoch+1}/{epochs}  loss={total_loss/len(loader):.4f}")
-
-    # Discard proj_head -- keep only the pretrained encoder
-    return encoder
+def pretrain_encoder(paths, save_path, epochs=100, batch_size=16, lr=3e-4, feature_dim=256,
+                     crop_size=64, patience=50, num_workers=4, device="cuda"):
+    dataset = UnlabeledVolumeDataset(paths, RandomAugment3D(crop_size=(crop_size,) * 3))
+    loader = make_loader(dataset, batch_size, num_workers)
+    encoder = CTImageEncoder(in_channels=2, d_model=feature_dim, patch_size=crop_size, dropout=0.15)
+    return pretrain(SimCLR3D(encoder, feature_dim), loader, epochs, save_path,
+                    lr=lr, patience=patience, device=device)
 
 
 # ---------------------------------------------------------------------------
-# 6. STAGE 2: FINE-TUNE ON YOUR 130 PAIRED SAMPLES
+# 6. STAGE 2: fine-tuning on the paired samples
 # ---------------------------------------------------------------------------
-# Attach the pretrained encoder to your existing transformer decoder
-# (the encoder-decoder architecture you already have) and fine-tune the
-# whole thing on the small labeled set. Two common strategies:
-#
-#   (a) Fine-tune everything, but with a LOWER learning rate on the
-#       encoder than on the newly-attached decoder (the encoder is
-#       already good, you don't want to destroy it with a big update).
-#   (b) Freeze the encoder entirely for the first few epochs (train
-#       only the decoder), then unfreeze and fine-tune everything at
-#       a low LR ("gradual unfreezing").
-#
-# Example of (a):
+# Point imaging.pretrained_encoder in configs/config.yaml at the saved weights and
+# run train.py. training.freeze_image_encoder keeps the encoder fixed; set it to
+# false to fine-tune it with training.image_encoder_learning_rate.
 
-def build_finetune_optimizer(encoder, decoder, encoder_lr=1e-5, decoder_lr=1e-4):
-    return torch.optim.AdamW([
-        {"params": encoder.parameters(), "lr": encoder_lr},
-        {"params": decoder.parameters(), "lr": decoder_lr},
-    ], weight_decay=1e-4)
-
-
-# ---------------------------------------------------------------------------
-# Usage sketch:
-#
-#   volume_paths = [...]  # ALL your CT volumes, paired or not (large set)
-#   encoder = pretrain_encoder(volume_paths, epochs=100)
-#   torch.save(encoder.state_dict(), "pretrained_encoder.pt")
-#
-#   # later, in your existing training script:
-#   encoder.load_state_dict(torch.load("pretrained_encoder.pt"))
-#   optimizer = build_finetune_optimizer(encoder, your_transformer_decoder)
-#   # ... continue with your existing PearsonCorrelationLoss training loop
-#   # on the 130 paired (image, RNA-seq) samples.
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    ssl_patches_path = "data/ssl_ct_patches"
-    volume_paths  = Path(ssl_patches_path).glob( "*.npy")
-    volume_paths = [v for v in volume_paths]
-    print(volume_paths)
+    import logging
 
-    encoder = pretrain_encoder(volume_paths, epochs=130)
-    torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder.pt")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
+    args = ssl_arg_parser("SimCLR-style 3D pretraining", "pretrained_models/pretrained_encoder.pt",
+                          data_dir="data/ssl_ct_patches", epochs=130, lr=3e-4).parse_args()
+    pretrain_encoder(volume_paths(args.data_dir), args.save_path, epochs=args.epochs,
+                     batch_size=args.batch_size, lr=args.lr, patience=args.patience,
+                     num_workers=args.num_workers, device=args.device)

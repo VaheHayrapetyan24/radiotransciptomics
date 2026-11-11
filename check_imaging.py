@@ -36,7 +36,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 os.chdir(Path(__file__).parent)
 
-from utils.data_utils import load_and_preprocess, build_dataloaders
+from utils.data_utils import build_dataloaders, build_split_datasets, load_aligned_data, make_single_split
 from models.radiogenomics_transformer import RadiogenomicsTransformer
 
 logging.basicConfig(
@@ -78,20 +78,14 @@ def main():
     print("\n[1] Config flags")
     icfg    = cfg.get("imaging", {})
     mcfg    = cfg.get("model",   {})
-    img_en  = icfg.get("enabled",           False)
-    use_enc = mcfg.get("use_image_encoder", False)
-    patch_size = mcfg.get("patch_size", 64)
+    img_en  = icfg.get("enabled", False)
+    patch_size = icfg.get("patch_size", 64)
 
     ok = check(img_en,  f"imaging.enabled = {img_en}")
     all_ok = all_ok and ok
-    ok = check(use_enc, f"model.use_image_encoder = {use_enc}")
-    all_ok = all_ok and ok
-    ok = check(patch_size == icfg.get("patch_size", patch_size),
-               f"model.patch_size ({patch_size}) == imaging.patch_size ({icfg.get('patch_size', '?')})")
-    all_ok = all_ok and ok
 
-    if not (img_en and use_enc):
-        logger.error("Both flags must be true to use CT imaging. Fix config.yaml and re-run.")
+    if not img_en:
+        logger.error("imaging.enabled must be true to use CT imaging. Fix config.yaml and re-run.")
         sys.exit(1)
 
     # ── 2. Patch files ─────────────────────────────────────────────────────────
@@ -214,19 +208,29 @@ def main():
     print("\n[4] Dataset splits + patch coverage")
     seed = cfg["project"].get("seed", 42)
 
-    train_ds, val_ds, test_ds, meta = load_and_preprocess(
-        ct_features_path = dcfg["ct_features_path"],
-        rnaseq_path      = dcfg["rnaseq_path"],
-        sample_id_col    = dcfg.get("sample_id_col", "sample_id"),
-        n_hvg            = dcfg.get("n_hvg", 500),
-        train_frac       = dcfg.get("train_frac", 0.70),
-        val_frac         = dcfg.get("val_frac", 0.15),
-        test_frac        = dcfg.get("test_frac", 0.15),
-        seed             = seed,
+    data = load_aligned_data(
+        ct_features_path       = dcfg["ct_features_path"],
+        radiomic_features_path = icfg["radiomics_csv"],
+        rnaseq_path            = dcfg["rnaseq_path"],
+        patient_id_col         = dcfg.get("sample_id_col", "Case ID"),
+    )
+    covered_ids = [s for s in data["sample_ids"] if s in patch_map]
+    if len(covered_ids) < len(data["sample_ids"]):
+        logger.warning(f"Patients without a patch are excluded from the checks below: "
+                       f"{sorted(set(data['sample_ids']) - set(covered_ids))}")
+    keep = np.array([s in patch_map for s in data["sample_ids"]])
+    data = {**data, "ct_arr": data["ct_arr"][keep], "rna_arr": data["rna_arr"][keep],
+            "sample_ids": covered_ids}
+    splits = make_single_split(len(covered_ids), dcfg.get("train_frac", 0.85),
+                               dcfg.get("val_frac", 0.0), dcfg.get("test_frac", 0.15), seed)
+    train_ds, val_ds, test_ds, meta = build_split_datasets(
+        data, *splits, n_hvg=dcfg.get("n_hvg", 1000),
+        cancer_gene_list_path=dcfg.get("cancer_gene_list"), patch_map=patch_map,
     )
 
     for split_name, ds in [("train", train_ds), ("val", val_ds), ("test", test_ds)]:
-        ds.patch_map = patch_map
+        if ds is None:
+            continue
         covered = sum(1 for sid in ds.sample_ids if sid in patch_map)
         total   = len(ds.sample_ids)
         pct     = 100 * covered / total if total > 0 else 0

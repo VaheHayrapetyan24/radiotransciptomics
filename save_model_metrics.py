@@ -6,12 +6,7 @@ import pandas as pd
 
 from utils.metrics import compute_metrics
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-    datefmt="%H:%M:%S",
-)
-logger = logging.getLogger("save_model_metrics")
+logger = logging.getLogger(__name__)
 
 def get_per_gene_metrics(
         preds_np: np.ndarray,

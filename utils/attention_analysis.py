@@ -33,6 +33,8 @@ import seaborn as sns
 import torch
 from torch.utils.data import DataLoader
 
+from utils.metrics import compute_metrics
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +43,7 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def extract_attention_maps(
     model: torch.nn.Module,
     loader: DataLoader,
@@ -77,8 +79,6 @@ def extract_attention_maps(
         out = model(ct, ct_patch=patch, return_attention=True)
         # attn: (B, G, T, n_layers)
         attn = out["cross_attention"].cpu().numpy()
-
-        print(f"attention shape: {attn.shape}")
 
         if aggregate_layers == "mean":
             attn = attn.mean(axis=-1)  # (B, G, T)
@@ -275,7 +275,12 @@ def plot_per_gene_pearson_histogram(
     output_path: str,
     figsize: tuple = (9, 5),
 ) -> None:
-    """Histogram of per-gene Pearson r on the test set."""
+    """Histogram of per-gene Pearson r on the test set (genes with undefined r are skipped)."""
+    per_gene_pearson = np.asarray(per_gene_pearson)
+    per_gene_pearson = per_gene_pearson[~np.isnan(per_gene_pearson)]
+    if per_gene_pearson.size == 0:
+        logger.warning("All per-gene Pearson r are NaN — skipping histogram")
+        return
     fig, ax = plt.subplots(figsize=figsize)
     ax.hist(
         per_gene_pearson,
@@ -334,8 +339,6 @@ def run_attention_analysis(
           boundaries in edge cases. Use data["preds"] / data["targets"] if you
           need metrics recomputed from attention-pass predictions.
     """
-    from utils.metrics import compute_metrics
-
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 

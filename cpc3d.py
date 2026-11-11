@@ -33,7 +33,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from utils.trainer import EarlyStopping
+from utils.ssl_common import make_loader, pretrain, ssl_arg_parser, volume_paths
 
 
 # ---------------------------------------------------------------------------
@@ -200,65 +200,31 @@ class CPC3D(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 4. Pretraining loop (same shape as your SimCLR pretrain_encoder)
+# 4. Pretraining
 # ---------------------------------------------------------------------------
 
-def pretrain_cpc(volume_paths, encoder, feat_dim=256, patches_per_side=4,
-                 epochs=100, batch_size=4, lr=1e-4, num_workers=4, device="cuda"):
+def pretrain_cpc(paths, encoder, save_path, feat_dim=256, patches_per_side=4, epochs=100,
+                 batch_size=4, lr=1e-4, patience=50, num_workers=4, device="cuda"):
     """
     batch_size is in VOLUMES; each step pushes batch_size * patches_per_side**3 patches
     through the encoder, so keep it small.
     """
-    dataset = CPCVolumeDataset(volume_paths, patches_per_side, augment=True)
-    loader = torch.utils.data.DataLoader(
-        dataset, batch_size=batch_size, shuffle=True,
-        num_workers=num_workers, drop_last=True,
-    )
-
-    cpc = CPC3D(encoder.to(device), feat_dim, patches_per_side).to(device)
-    optimizer = torch.optim.AdamW(cpc.parameters(), lr=lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-
-    cpc.train()
-    # encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=128, dropout=0.15)
-    best = 9999.0
-    early_stopping = EarlyStopping(patience=50)
-
-    for epoch in range(epochs):
-        tot_loss = tot_acc = 0.0
-        for patches in loader:
-            loss, acc = cpc(patches.to(device))
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            tot_loss += loss.item()
-            tot_acc += acc.item()
-        scheduler.step()
-        epoch_loss = tot_loss / len(loader)
-        epoch_acc = tot_acc / len(loader)
-        print(
-            f"epoch {epoch + 1}/{epochs}  loss={epoch_loss:.4f}  "
-            f"acc={epoch_acc:.3f}"
-        )
-
-        if epoch_loss < best:
-            best = epoch_loss
-            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc_idri_64_4_layer.pt")
-
-        if early_stopping(-epoch_loss, epoch):
-            print("early stopping")
-            break
-
-    return cpc.encoder          # drop embed / GRU / predictors, keep only the encoder
-
+    dataset = CPCVolumeDataset(paths, patches_per_side, augment=True)
+    loader = make_loader(dataset, batch_size, num_workers)
+    return pretrain(CPC3D(encoder, feat_dim, patches_per_side), loader, epochs, save_path,
+                    lr=lr, patience=patience, device=device)
 
 
 if __name__ == "__main__":
-    from pathlib import Path
+    import logging
     from models.image_encoder import CTImageEncoder
 
-    volume_paths = list(Path("data/ssl_ct_idri_64").glob("*.npy"))   # (C, D, D, D) cubes
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
+    args = ssl_arg_parser("3D CPC pretraining",
+                          "pretrained_models/pretrained_encoder_cpc_idri_64_4_layer.pt",
+                          batch_size=4).parse_args()
     # D // patches_per_side is the edge length g of the patches the encoder will see.
     encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=64, dropout=0.1)
-    encoder = pretrain_cpc(volume_paths, encoder, feat_dim=256, epochs=2000)
-    # torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc.pt")
+    pretrain_cpc(volume_paths(args.data_dir), encoder, args.save_path, epochs=args.epochs,
+                 batch_size=args.batch_size, lr=args.lr, patience=args.patience,
+                 num_workers=args.num_workers, device=args.device)

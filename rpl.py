@@ -29,7 +29,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from utils.trainer import EarlyStopping
+from utils.ssl_common import make_loader, pretrain, ssl_arg_parser, volume_paths
 
 
 # ---------------------------------------------------------------------------
@@ -137,86 +137,26 @@ class RPL3D(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 3. Pretraining loop (same shape as your SimCLR / CPC loops)
+# 3. Pretraining
 # ---------------------------------------------------------------------------
 
+def pretrain_rpl(paths, encoder, save_path, feat_dim=256, patches_per_side=3, patch_jitter=3,
+                 epochs=100, batch_size=32, lr=1e-4, patience=50, num_workers=4, device="cuda"):
+    dataset = RPLVolumeDataset(paths, patches_per_side, patch_jitter, train=True)
+    loader = make_loader(dataset, batch_size, num_workers)
+    return pretrain(RPL3D(encoder, feat_dim, patches_per_side), loader, epochs, save_path,
+                    lr=lr, patience=patience, device=device)
 
-def pretrain_rpl(
-    volume_paths,
-    encoder,
-    feat_dim=256,
-    patches_per_side=3,
-    patch_jitter=3,
-    epochs=100,
-    batch_size=32,
-    lr=1e-4,
-    num_workers=4,
-    device="cuda",
-):
-    dataset = RPLVolumeDataset(volume_paths, patches_per_side, patch_jitter, train=True)
-    loader = torch.utils.data.DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        drop_last=True,
-    )
-
-    rpl = RPL3D(encoder.to(device), feat_dim, patches_per_side).to(device)
-    optimizer = torch.optim.AdamW(rpl.parameters(), lr=lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-
-    rpl.train()
-    best = 9999.0
-    early_stopping = EarlyStopping(patience=50)
-
-    for epoch in range(epochs):
-        tot_loss = tot_acc = 0.0
-        for patches, labels in loader:
-            loss, acc = rpl(patches.to(device), labels.to(device))
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            tot_loss += loss.item()
-            tot_acc += acc.item()
-        scheduler.step()
-        epoch_loss = tot_loss / len(loader)
-        epoch_acc = tot_acc / len(loader)
-        print(
-            f"epoch {epoch + 1}/{epochs}  loss={epoch_loss:.4f}  "
-            f"acc={epoch_acc:.3f}"
-        )
-
-        if epoch_loss < best:
-            best = epoch_loss
-            torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_rpl_idri_64_4_layer.pt")
-
-        if early_stopping(-epoch_loss, epoch):
-            print("early stopping")
-            break
-
-    return rpl.encoder  # drop the head, keep only the encoder
-
-
-# ---------------------------------------------------------------------------
-# Usage:
-#
-#   from pathlib import Path
-#   from models.image_encoder import CTImageEncoder
-#
-#   volume_paths = list(Path("data/ssl_ct_patches").glob("*.npy"))   # (C, D, D, D) cubes
-#   # patch edge p = D // patches_per_side - patch_jitter  (64 -> 21 - 3 = 18 for the defaults)
-#   encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=p, dropout=0.15)
-#   encoder = pretrain_rpl(volume_paths, encoder, feat_dim=256, epochs=130)
-#   torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_rpl.pt")
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    from pathlib import Path
+    import logging
     from models.image_encoder import CTImageEncoder
 
-    volume_paths = list(Path("data/ssl_ct_idri_64").glob("*.npy"))  # (C, D, D, D) cubes
-    # D // patches_per_side is the edge length g of the patches the encoder will see.
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
+    args = ssl_arg_parser("3D relative patch location pretraining",
+                          "pretrained_models/pretrained_encoder_rpl_idri_64_4_layer.pt",
+                          batch_size=32).parse_args()
     encoder = CTImageEncoder(in_channels=2, d_model=256, patch_size=64, dropout=0.1)
-    encoder = pretrain_rpl(volume_paths, encoder, feat_dim=256, epochs=2000)
-    # torch.save(encoder.state_dict(), "./pretrained_models/pretrained_encoder_cpc.pt")
+    pretrain_rpl(volume_paths(args.data_dir), encoder, args.save_path, epochs=args.epochs,
+                 batch_size=args.batch_size, lr=args.lr, patience=args.patience,
+                 num_workers=args.num_workers, device=args.device)

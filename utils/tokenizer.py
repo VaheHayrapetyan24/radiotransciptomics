@@ -21,10 +21,13 @@ Transformer input format.
 
 from __future__ import annotations
 
+import logging
 import math
 
 import torch
 from torch import nn
+
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Sinusoidal Positional Encoding
@@ -62,10 +65,14 @@ class GroupProjection(nn.Module):
         self.proj = nn.Sequential(
             nn.Linear(in_features, d_model),
             nn.GELU(),
+            nn.Dropout(dropout),
             nn.Linear(d_model, d_model),
             nn.LayerNorm(d_model),
-            # nn.Dropout(dropout),
         )
+        for m in self.proj:
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                nn.init.zeros_(m.bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # x: (B, in_features) → (B, d_model)
@@ -87,7 +94,8 @@ class RadiomicTokenizer(nn.Module):
     feature_groups : list of dicts — each dict has 'name' and 'keywords' keys
                      (loaded from config.yaml tokenizer.feature_groups)
     d_model        : int — Transformer hidden dimension
-    pos_encoding   : str — 'learned' or 'sinusoidal'
+    pos_encoding   : str — 'learned', 'sinusoidal' or 'none' (each group already has
+                     its own projection, so position information is optional)
     dropout        : float
     """
 
@@ -110,8 +118,6 @@ class RadiomicTokenizer(nn.Module):
         )
         self.n_tokens = len(self.group_indices)
 
-        # print(f"  Group info: {self.get_group_info()}")
-
 
         # ── One projection module per group ───────────────────────────────────
         self.projections = nn.ModuleList([
@@ -120,13 +126,16 @@ class RadiomicTokenizer(nn.Module):
         ])
 
         # ── Positional encoding ───────────────────────────────────────────────
+        if pos_encoding not in ("learned", "sinusoidal", "none"):
+            raise ValueError(f"Unknown pos_encoding '{pos_encoding}'")
+        self.pos_encoding = pos_encoding
         if pos_encoding == "learned":
             self.pos_embed = nn.Embedding(self.n_tokens, d_model)
-            self._use_learned_pe = True
+            nn.init.normal_(self.pos_embed.weight, std=0.02)
+        elif pos_encoding == "sinusoidal":
+            self.pos_embed = SinusoidalPositionalEncoding(d_model, max_len=max(64, self.n_tokens))
         else:
-            self.pos_embed = SinusoidalPositionalEncoding(d_model, max_len=64,
-                                                           dropout=dropout)
-            self._use_learned_pe = False
+            self.pos_embed = None
 
         self.dropout = nn.Dropout(dropout)
 
@@ -153,8 +162,6 @@ class RadiomicTokenizer(nn.Module):
             -1,
         )
 
-        # print(f"default group is {default_group_idx}, {feature_groups[default_group_idx]}")
-
         # Match all groups except the default/catch-all group.
         for g_idx, group in enumerate(feature_groups):
             if g_idx == default_group_idx:
@@ -175,18 +182,20 @@ class RadiomicTokenizer(nn.Module):
                 if is_assigned:
                     continue
                 group_idx[default_group_idx].append(f_idx)
+        # Warn about configured features that are not in the data
+        lower_names = {f.lower() for f in feature_names}
+        for group in feature_groups:
+            if group.get("enabled", True):
+                missing = [k for k in group.get("keywords", []) if k.lower() not in lower_names]
+                if missing:
+                    logger.warning(f"Tokenizer group '{group['name']}': features not found "
+                                   f"in data: {missing}")
 
-        # for idx, group in enumerate(feature_groups):
-        #     print(f"{group['name']} {[feature_names[id] for id in group_idx[idx]]}")
-
-        # print(f"groupssss {group_idx}")
         # Remove empty groups
         non_empty = [(idx, grp["name"]) for idx, grp in zip(group_idx, feature_groups)
                      if len(idx) > 0]
         final_indices = [item[0] for item in non_empty]
         final_names   = [item[1] for item in non_empty]
-
-        # print(f"Tokenizer: {final_indices} groups assigned from {feature_names} features:")
 
         return final_indices, final_names
 
@@ -197,26 +206,16 @@ class RadiomicTokenizer(nn.Module):
         x : (B, F_ct) — flat radiomic feature vector (pre-scaled)
         Returns: (B, T, d_model) — sequence of token embeddings
         """
-        # B = x.size(0)
-        tokens = []
+        token_seq = torch.stack(
+            [proj(x[:, idx]) for idx, proj in zip(self.group_indices, self.projections)],
+            dim=1,
+        )                                          # (B, T, d_model)
 
-        for i, (indices, proj) in enumerate(zip(self.group_indices, self.projections)):
-            group_feats = x[:, indices]          # (B, |group_i|)
-            token_emb   = proj(group_feats)       # (B, d_model)
-            tokens.append(token_emb)
-
-        token_seq = torch.stack(tokens, dim=1)   # (B, T, d_model)
-
-        # Add positional encoding
-        if self._use_learned_pe:
-            pos_ids  = torch.arange(self.n_tokens, device=x.device)
-            pos_embs = self.pos_embed(pos_ids)    # (T, d_model)
-            token_seq = token_seq + pos_embs.unsqueeze(0)
-            token_seq = self.dropout(token_seq)
-        else:
+        if self.pos_encoding == "learned":
+            token_seq = token_seq + self.pos_embed.weight.unsqueeze(0)
+        elif self.pos_encoding == "sinusoidal":
             token_seq = self.pos_embed(token_seq)
-
-        return token_seq                          # (B, T, d_model)
+        return self.dropout(token_seq)             # (B, T, d_model)
 
     def get_group_info(self) -> list[dict]:
         """Returns group metadata for interpretability reporting."""

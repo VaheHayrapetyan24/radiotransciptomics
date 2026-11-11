@@ -4,26 +4,26 @@
 
 project:
   name: "radiogenomics_transformer"
-  seed: 43
+  seed: 42
   device: "cuda" # "cuda" | "cpu"
 
 # ── Data ──────────────────────────────────────────────────────────────────────
 data:
   # Paths — update to your local copies
   ct_features_path: "data/ct_semantic_clinical_features.csv" # 70 features: 47 semantic (AIM XML) + 23 clinical, 130 patients
-  rnaseq_path: "data/rnaseq_log10_normalized.csv" # log2(x+1) normalized, patients×genes
+  rnaseq_path: "data/rnaseq_log10_normalized.csv" # pre-normalized, patients×genes (check log base: file name says log10)
   sample_id_col: "Case ID"
+  cancer_gene_list: "data/cancerGeneList.csv" # OncoKB list, used when n_hvg: 0
 
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 1000 # top N highly variable genes for output target (max 22126)
-  use_pca_output: false # if true, compress RNA-Seq with PCA first
-  pca_components: 64 # used only if use_pca_output: true
+  n_hvg: 1000 # top N highly variable genes (selected on the train split of each fold); 0 = OncoKB cancer genes
 
-  # Splits (stratified by histology if available)
-  train_frac: 0.83
-  val_frac: 0.02
+  # Splits (random). val_frac: 0 → no validation set, no early stopping,
+  # train for training.epochs and evaluate the final weights.
+  train_frac: 0.75
+  val_frac: 0.10
   test_frac: 0.15
 
 # ── Tokenizer ─────────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ tokenizer:
   feature_groups:
     # ── Clinical / genomic covariates ────────────────────────────────────────
     - name: "clinical_demographics"
-      enabled: false
+      enabled: true
       keywords:
         [
           "age",
@@ -44,7 +44,7 @@ tokenizer:
         ]
 
     - name: "clinical_pathology"
-      enabled: false
+      enabled: true
       keywords:
         [
           "histology_adeno",
@@ -56,7 +56,7 @@ tokenizer:
         ]
 
     - name: "clinical_genomics"
-      enabled: false
+      enabled: true
       keywords:
         ["egfr_mutant", "kras_mutant", "alk_mutant"]
 
@@ -129,7 +129,7 @@ tokenizer:
 
     # ── Internal nodule features + emphysema/fibrosis ─────────────────────────
     - name: "internal_emphysema"
-      enabled: false
+      enabled: true
       keywords:
         [
           "emphysema",
@@ -144,7 +144,7 @@ tokenizer:
         ]
 
     - name: "radiomics_firstorder"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsFirstOrder_10Percentile",
@@ -167,7 +167,7 @@ tokenizer:
           "RadiomicsFirstOrder_Variance",
         ]
     - name: "radiomics_glcm"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsGLCM_Autocorrelation",
@@ -196,7 +196,7 @@ tokenizer:
           "RadiomicsGLCM_SumSquares",
         ]
     - name: "radiomics_glrlm"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsGLRLM_GrayLevelNonUniformity",
@@ -217,7 +217,7 @@ tokenizer:
           "RadiomicsGLRLM_ShortRunLowGrayLevelEmphasis",
         ]
     - name: "radiomics_glszm"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsGLSZM_GrayLevelNonUniformity",
@@ -238,7 +238,7 @@ tokenizer:
           "RadiomicsGLSZM_ZoneVariance",
         ]
     - name: "radiomics_ngtdm"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsNGTDM_Busyness",
@@ -248,7 +248,7 @@ tokenizer:
           "RadiomicsNGTDM_Strength",
         ]
     - name: "radiomics_shape"
-      enabled: false
+      enabled: true
       keywords:
         [
           "RadiomicsShape_Elongation",
@@ -272,51 +272,42 @@ tokenizer:
       enabled: false
       keywords: []
 
-  embed_dim: 256 # projection dim per token group — must match model.d_model
-
 # ── Model ─────────────────────────────────────────────────────────────────────
 model:
   d_model: 256 # upgraded from 128 — well within 6GB budget
-  nhead: 4 # attention heads (must divide d_model)
-  num_encoder_layers: 8
-  num_decoder_layers: 8
+  nhead: 2 # attention heads (must divide d_model)
+  num_encoder_layers: 1
+  num_decoder_layers: 1
   dim_feedforward: 512
   dropout: 0.15 # slightly higher to fight overfitting at larger capacity
   activation: "gelu"
-  # output_dim: 1000 # matches n_hvg
-
-  # Positional encoding
-  pos_encoding: "learned" # "learned" | "sinusoidal"
-
-  # Gene decoder tokens: each gene (or gene group) is a learnable query token
-  # n_gene_tokens: 1000 # matches output_dim; one token per target gene
-
-  # CT image encoder (3D CNN) — enabled via imaging.enabled above
-  use_image_encoder: true # mirrors imaging.enabled
-  patch_size: 64 # must match imaging.patch_size
+  pos_encoding: "learned" # "learned" | "sinusoidal" | "none"
+  # The CT image encoder is used when imaging.enabled is true; patch size = imaging.patch_size.
+  #
+  # Small preset worth comparing against (≈100 training patients):
+  #   d_model: 128, nhead: 4, num_encoder_layers: 1, num_decoder_layers: 1, dim_feedforward: 256
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
-  epochs: 300
-  batch_size: 16 # GPU has headroom; doubles throughput
-  learning_rate: 5.0e-5 # slightly lower for larger model — avoids early divergence
-  image_encoder_learning_rate: 1.0e-9 # lower LR to preserve pretrained CT encoder
-  weight_decay: 1.0e-4 # stronger regularization for larger capacity
-  warmup_steps: 300
+  epochs: 100
+  batch_size: 16 # train loader drops the last incomplete batch (per-gene Pearson loss)
+  learning_rate: 5.0e-5
+  freeze_image_encoder: true # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
+  image_encoder_learning_rate: 1.0e-5 # used only when freeze_image_encoder: false
+  weight_decay: 1.0e-4
+  warmup_frac: 0.1 # linear warmup over this fraction of all steps, then cosine decay
   gradient_clip: 1.0
 
   loss:
-    mse_weight: 0.2
-    pearson_weight: 0.2 # high weight to prevent profile collapse
-    pearson_gene_weight: 0.8
+    mse_weight: 0.4
+    pearson_weight: 0.1 # high weight to prevent profile collapse
+    pearson_gene_weight: 0.5
     variance_weight: 0
 
-  optimizer: "adamw"
-
-  early_stopping:
-    patience: 50 # more patience — larger model takes longer to converge
-    monitor: "val_pearson"
-    mode: "max"
+  early_stopping: # used only when data.val_frac > 0
+    patience: 50
+    monitor: "val_pearson" # val_pearson | val_pearson_sample | val_r2 | val_loss
+    min_delta: 1.0e-5
 
   num_workers: 4 # parallel CPU data loading — set to 0 if you see multiprocessing errors
   kfold: 5 # K-fold CV: K disjoint test folds, train:val from train_frac:val_frac (test_frac ignored). 1 = single split
@@ -325,27 +316,25 @@ training:
 
 # ── Evaluation ────────────────────────────────────────────────────────────────
 evaluation:
-  null_hypothesis: "untrained" # "untrained" | "shuffled"
-  metrics:
-    [
-      "mse",
-      "mae",
-      "pearson_per_gene",
-      "pearson_per_sample",
-      "spearman_per_gene",
-      "r2_per_gene",
-    ]
+  # Per-gene permutation tests. With K-fold CV the out-of-fold predictions of all
+  # folds are pooled and each gene is tested once on all patients (within-fold
+  # permutations). The smallest attainable p is 1/(1+n), and FDR over G genes needs
+  # the best gene at p ≤ alpha/G (5e-5 for 1000 genes), so keep n well above G/alpha.
+  n_permutations: 100000 # single train/test split only
+  n_permutations_pooled: 100000 # K-fold pooled test
+  alpha: 0.05
+  fdr_method: "holm-sidak" # any statsmodels multipletests method, e.g. "holm-sidak"
 
 # ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
 imaging:
   enabled: true # CT patches are pre-extracted and ready
 
-  augment_ct_patches: false # rotate patches before feeding them fir training
+  augment_ct_patches: false # random flips + 90° rotations of training patches
 
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  pretrained_encoder: "pretrained_models/pretrained_encoder_cpc_idri_64_4_layer.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.
@@ -359,8 +348,6 @@ imaging:
 
 # ── Attention Analysis ────────────────────────────────────────────────────────
 attention:
-  save_maps: true
-  output_dir: "attention_maps"
-  # aggregate_heads: "mean"       # "mean" | "last" | "all". not used for now
+  save_maps: true # written to <run>/attention_maps (transformer only)
   top_k_radiomic: 10 # top-K radiomic tokens per gene for reporting
   top_k_genes: 50 # top-K genes per radiomic token for reporting
