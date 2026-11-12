@@ -23,12 +23,12 @@ data:
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 1000 # top N highly variable genes (selected on the train split of each fold); 0 = OncoKB cancer genes
+  n_hvg: 2000 # top N highly variable genes (selected on the train split of each fold); 0 = OncoKB cancer genes
 
   # Splits (random). val_frac: 0 → no validation set, no early stopping,
   # train for training.epochs and evaluate the final weights.
-  train_frac: 0.75
-  val_frac: 0.10
+  train_frac: 0.85
+  val_frac: 0
   test_frac: 0.15
 
 # ── Tokenizer ─────────────────────────────────────────────────────────────────
@@ -294,7 +294,7 @@ model:
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
-  epochs: 100
+  epochs: 150
   batch_size: 16 # train loader drops the last incomplete batch (per-gene Pearson loss)
   learning_rate: 5.0e-5
   freeze_image_encoder: true # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
@@ -324,9 +324,14 @@ evaluation:
   # Per-gene permutation tests. With K-fold CV the out-of-fold predictions of all
   # folds are pooled and each gene is tested once on all patients (within-fold
   # permutations). The smallest attainable p is 1/(1+n), and FDR over G genes needs
-  # the best gene at p ≤ alpha/G (5e-5 for 1000 genes), so keep n well above G/alpha.
-  n_permutations: 100000 # single train/test split only
-  n_permutations_pooled: 100000 # K-fold pooled test
+  # the best gene at p ≤ alpha/G (2.5e-5 for 2000 genes); n ≈ 10·G/alpha keeps p-values
+  # near the threshold accurate (≈ ±30%).
+  n_permutations: 400000 # single train/test split only
+  n_permutations_pooled: 400000 # K-fold pooled test
+  permutation_device: "auto" # auto = GPU when enough memory is free, else CPU
+  # Adaptive stopping: a gene stops once this many permuted r reach its observed r
+  # (p is then clearly non-significant). null = always run all permutations.
+  permutation_stop_exceed: 20
   alpha: 0.05
   fdr_method: "holm-sidak" # any statsmodels multipletests method, e.g. "holm-sidak"
 

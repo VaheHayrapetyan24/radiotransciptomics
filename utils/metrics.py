@@ -108,15 +108,25 @@ def compute_metrics(
     return results
 
 
-def _random_permutations(rng: np.random.Generator, k: int, groups: np.ndarray | None,
-                         n: int) -> np.ndarray:
-    """(k, n) row permutations; with ``groups``, rows are only shuffled within their group."""
-    keys = rng.random((k, n))
-    if groups is not None:
-        # Sorting by (group, random key) shuffles inside each group. Rows must be
-        # stored group-contiguously so that position i receives a row of its own group.
-        keys = keys + groups[None].astype(np.float64)
-    return np.argsort(keys, axis=1)
+def _resolve_device(device: str, bytes_per_perm: int) -> str:
+    """'auto' → CUDA if available with room for at least 64 permutations per chunk."""
+    if device != "auto":
+        return device
+    import torch
+    if torch.cuda.is_available():
+        free, _ = torch.cuda.mem_get_info()
+        if 0.5 * free >= 64 * bytes_per_perm:
+            return "cuda"
+    return "cpu"
+
+
+def _chunk_size(device: str, bytes_per_perm: int, cpu_budget: int = 512 * 2**20) -> int:
+    """Permutations per chunk. Each chunk materialises the gathered (k, N, G) float32
+    tensor AND einsum's contiguous working copy of it, so the budget is a quarter of
+    the free memory (two copies + headroom for other processes / fragmentation)."""
+    import torch
+    budget = 0.25 * torch.cuda.mem_get_info()[0] if device.startswith("cuda") else cpu_budget
+    return int(max(1, min(4096, budget // max(bytes_per_perm, 1))))
 
 
 def permutation_pvalues(
@@ -124,28 +134,39 @@ def permutation_pvalues(
     targets: np.ndarray,
     n_permutations: int = 1000,
     seed: int = 0,
-    chunk: int = 100,
     groups: np.ndarray | None = None,
+    device: str = "auto",
+    stop_exceed: int | None = 20,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     One-sided per-gene permutation test of H0: per-gene Pearson r ≤ chance.
 
     The patient rows of ``targets`` are permuted jointly (the same permutation for
-    every gene, preserving gene–gene correlation), and the observed per-gene r is
-    compared with the r obtained under each permutation:
-
-        p_g = (1 + #{perm: r_perm_g >= r_obs_g}) / (1 + n_permutations)
+    every gene, preserving gene–gene correlation) and the observed per-gene r is
+    compared with the r under each permutation.
 
     ``groups`` (e.g. CV fold per row; rows must be contiguous per group) restricts
     the shuffling to within each group (stratified permutation).
 
+    ``device``: 'auto' (CUDA when enough GPU memory is free, else CPU), 'cuda' or 'cpu'.
+    Chunk sizes adapt to the free memory.
+
+    Adaptive stopping (Besag & Clifford 1991, sequential Monte Carlo p-values):
+    a gene stops being permuted once ``stop_exceed`` permuted r have reached its
+    observed r; its p-value is then exceed / n_done, which is ≥ stop_exceed / n_done
+    and therefore far from any significance threshold. Genes that never reach
+    ``stop_exceed`` run all ``n_permutations`` and get the usual
+        p = (1 + exceed) / (1 + n_permutations),
+    so the smallest attainable p is still 1 / (1 + n_permutations).
+    ``stop_exceed=None`` disables stopping (plain fixed-n test).
+
     Returns (r_obs, p). Genes with an undefined r (constant prediction) get p = 1.
-    The smallest attainable p is 1 / (1 + n_permutations).
     """
-    rng = np.random.default_rng(seed)
+    import torch
+
     preds = np.asarray(preds, dtype=np.float64)
     targets = np.asarray(targets, dtype=np.float64)
-    n = targets.shape[0]
+    n, n_genes = targets.shape
     if groups is not None:
         groups = np.asarray(groups)
         if np.any(np.diff(groups) < 0):
@@ -158,19 +179,64 @@ def permutation_pvalues(
     def unit(x):
         xc = x - x.mean(axis=0)
         nrm = np.linalg.norm(xc, axis=0)
-        return np.divide(xc, nrm, out=np.zeros_like(xc), where=nrm > 0).astype(np.float32)
+        return np.divide(xc, nrm, out=np.zeros_like(xc), where=nrm > 0)
 
-    t_u, p_u = unit(targets), unit(preds)
-    exceed = np.zeros(r_obs.shape)
-    thr = np.nan_to_num(r_obs, nan=np.inf).astype(np.float32) - 1e-6  # tolerance for float32 ties
-    for start in range(0, n_permutations, chunk):
-        k = min(chunk, n_permutations - start)
-        perms = _random_permutations(rng, k, groups, n)          # (k, N)
-        r_perm = np.einsum("kng,ng->kg", t_u[perms], p_u, optimize=True)
-        exceed += (r_perm >= thr[None]).sum(axis=0)
+    dev = _resolve_device(device, 4 * n * n_genes)
+    t_u = torch.as_tensor(unit(targets), dtype=torch.float32, device=dev)
+    p_u = torch.as_tensor(unit(preds), dtype=torch.float32, device=dev)
+    thr = torch.as_tensor(r_obs - 1e-6, dtype=torch.float32, device=dev)  # float32 tie tolerance
+    g_key = (torch.as_tensor(groups, dtype=torch.float32, device=dev)[None]
+             if groups is not None else None)
+    gen = torch.Generator(device=dev).manual_seed(int(seed))
 
-    p = (1.0 + exceed) / (1.0 + n_permutations)
-    p = np.where(np.isnan(r_obs), 1.0, p)
+    exceed = np.zeros(n_genes, dtype=np.int64)
+    n_done = np.zeros(n_genes, dtype=np.int64)
+    stopped = np.zeros(n_genes, dtype=bool)
+    active = np.flatnonzero(~np.isnan(r_obs))
+    done = 0
+    max_k = 4096  # lowered after an out-of-memory retry
+
+    while active.size and done < n_permutations:
+        idx = torch.as_tensor(active, device=dev)
+        t_a, p_a, thr_a = t_u[:, idx], p_u[:, idx], thr[idx]
+        k = min(_chunk_size(dev, 4 * n * active.size), max_k, n_permutations - done)
+        if stop_exceed:
+            # re-check stopping at least every ~1% of the run
+            k = min(k, max(1, n_permutations // 100))
+        keys = torch.rand((k, n), generator=gen, device=dev)
+        if g_key is not None:
+            keys = keys + g_key     # sorting by (group, random key) shuffles within groups
+        perms = torch.argsort(keys, dim=1)                       # (k, N)
+        del keys
+        try:
+            r_perm = torch.einsum("kng,ng->kg", t_a[perms], p_a)    # (k, G_active)
+        except torch.OutOfMemoryError:
+            # Free memory changed under us (another process, fragmentation): drop
+            # this chunk and retry with a smaller one. The RNG has advanced, which
+            # is fine — permutations are i.i.d.
+            del perms
+            torch.cuda.empty_cache()
+            max_k = max(1, k // 2)
+            logger.warning(f"Permutation chunk of {k} ran out of GPU memory; retrying with {max_k}")
+            continue
+        exceed[active] += (r_perm >= thr_a).sum(dim=0).cpu().numpy()
+        del perms, r_perm
+        done += k
+        n_done[active] = done
+        if stop_exceed:
+            hit = exceed[active] >= stop_exceed
+            stopped[active[hit]] = True
+            active = active[~hit]
+
+    del t_u, p_u, thr, g_key
+    t_a = p_a = thr_a = idx = None  # loop-held column copies
+    if str(dev).startswith("cuda"):
+        torch.cuda.empty_cache()  # hand the cached blocks back for training / other processes
+
+    p = np.where(stopped, exceed / np.maximum(n_done, 1), (1.0 + exceed) / (1.0 + n_done))
+    p = np.where(np.isnan(r_obs), 1.0, np.minimum(p, 1.0))
+    logger.debug(f"permutation test on {dev}: {int(n_done.sum()):,} gene-permutations "
+                 f"({n_done.sum() / max(n_genes * n_permutations, 1):.1%} of a fixed-n run)")
     return r_obs, p
 
 

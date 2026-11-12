@@ -68,6 +68,7 @@ After changing `model.d_model`, `nhead`, `num_decoder_layers` or `dim_feedforwar
 
 - `models/gene_decoder.py`: `GeneDecoder`, `RNAEncoder`, `LatentBridge`, `compute_latent_targets`
 - `preprocessing/prepare_tcga_rnaseq.py`: download and harmonise TCGA
+- `utils/tcga.py`: load the harmonised TCGA matrix (shared with `baseline.py`)
 - `pretrain_gene_decoder.py`: Stage A
 - Changes for Stage B:
   - `models/radiogenomics_transformer.py`: bridge, loading by gene name
@@ -81,7 +82,78 @@ After changing `model.d_model`, `nhead`, `num_decoder_layers` or `dim_feedforwar
 
 - Platform shift (Stanford RNA-seq vs the TCGA STAR pipeline) is handled only by per-dataset z-scoring and the detection floor.
 - In GSE103584, per-patient column sums range from 4×10⁵ to 4×10⁹, with a maximum value of 2.2×10⁹. A few samples look badly scaled or contain outlier values. Check this before trusting any gene-level result.
-- The comparison that matters is with vs without pretraining, on the same folds, using the pooled permutation test. The baselines still to run are a low-rank (TCGA-PCA) head and a clinical-only model.
+- The comparison that matters is with vs without pretraining, on the same folds, using the pooled permutation test. See "Baselines" below.
+
+## Baselines (`baseline.py`)
+
+These use the same folds, HVG selection (including `restrict_hvg_to_vocab`), scaling and pooled permutation test as `train.py`. They use tabular features only, with no CT patches.
+
+| Model | What it does |
+|---|---|
+| `ridge` | Ridge regression per gene, with alpha chosen by leave-one-out CV on the training set. |
+| `pls` | Partial least squares (PLS) regression with `--pls-components` components. |
+| `tcga_pca` | **Low-rank head.** The top `--pca-components` (20) PCA axes of TCGA expression are fixed. Ridge predicts each patient's scores on those axes, which are then projected back to genes. This is the linear analogue of the pretrained gene decoder [1, 2]. |
+| `gse_pca` | The same low-rank head, but with axes fitted on the fold's GSE **training** patients. This is a control: does TCGA's gene structure beat the cohort's own? |
+
+| `--feature-set` | Features |
+|---|---|
+| `tokenizer` | Enabled tokenizer groups, i.e. what the transformer sees (default). |
+| `clinical` | The `clinical_*` groups only: age, sex, smoking, histology, invasion, EGFR/KRAS/ALK. **No imaging.** |
+| `imaging` | Everything except `clinical_*`: semantic CT features and radiomics. |
+| `all` | Every feature column. |
+
+```bash
+python baseline.py --models ridge pls tcga_pca gse_pca                 # tokenizer features
+python baseline.py --feature-set clinical --models ridge tcga_pca gse_pca
+python baseline.py --feature-set imaging  --models ridge tcga_pca gse_pca
+```
+
+Each run writes `outputs/baseline_<feature-set>_<ts>/comparison.csv`.
+
+### First results (2026-11-12)
+
+Setup: 5-fold CV, 117 patients, 818 genes, pooled within-fold permutation test (100k permutations) with Holm–Šidák correction.
+
+| Features | ridge r / sig | tcga_pca r / sig | gse_pca r / sig |
+|---|---|---|---|
+| clinical only | 0.172 / 195 | **0.244 / 228** | 0.229 / 232 |
+| imaging only | 0.069 / 53 | 0.128 / 78 | 0.134 / 84 |
+| tokenizer (both) | 0.087 / 70 | 0.176 / 152 | 0.175 / 162 |
+
+r is the pooled mean per-gene Pearson r; sig is the number of significant genes. PLS (tokenizer features): r = 0.001, 1 significant gene.
+
+For comparison, the transformer with the TCGA-pretrained decoder (`run_1794475933`) reached pooled r 0.218 with 199/799 significant genes. With the decoder frozen (`run_1794476836`) it reached 0.215 with 200/799. Those runs used `val_frac` 0.10, so they don't share the baselines' exact training sets or gene set.
+
+What this shows so far:
+
+- **Clinical variables alone, through a linear low-rank head, match or beat every model that also sees imaging.** Adding the imaging features to ridge or the PCA heads makes them *worse*: the extra features add variance without adding signal at n≈117.
+- Imaging alone carries some signal (78–84 significant genes). Some of it may be imaging standing in for histology or smoking.
+- The low-rank heads roughly double ridge's per-gene r. TCGA axes and the cohort's own axes perform about the same, so with linear models TCGA's structure adds no clear gain beyond regularisation.
+
+### Transformer ablation: clinical-only vs all tokens (2026-11-12)
+
+Both runs use the baselines' folds and training sets (`val_frac: 0`, 818 genes) and the TCGA-pretrained, frozen decoder with the alignment loss.
+
+| Run | Inputs | Pooled r | Significant |
+|---|---|---|---|
+| `run_1794477841` | clinical tokens only, no CT patch | 0.198 | 183 |
+| `run_1794478129` | all tokens + CT patch | 0.234 | 227 |
+| linear `tcga_pca`, clinical (reference) | clinical only | 0.244 | 228 |
+
+Paired comparison: patients resampled within folds (2,000 bootstrap samples); the difference is in mean per-gene r.
+
+- **transformer all − transformer clinical:** +0.036 (95% CI −0.008 to +0.081). All tokens win on 66% of genes.
+- **transformer all − linear clinical:** −0.009 (95% CI −0.050 to +0.031). The transformer wins on 45% of genes.
+- **linear clinical − transformer clinical:** +0.046 (95% CI +0.018 to +0.075). The linear model wins on 78% of genes.
+
+What this shows:
+
+- Within the transformer, adding CT is associated with a gain, but the CI includes 0. With n=117 this is suggestive, not established.
+- The transformer **makes poorer use of the clinical variables** than a linear low-rank model does; this is the only clearly significant difference.
+- The full transformer is statistically indistinguishable from the clinical-only linear model. There is **no evidence yet that CT adds information beyond clinical/pathology variables**.
+- Possible next steps:
+  - Give the transformer a linear clinical shortcut (predict the residual after the clinical low-rank model), then test whether CT explains the residual.
+  - Run the imaging-shuffle control (`shuffle_patch_map` in `train.py`).
 
 ### Datasets
 

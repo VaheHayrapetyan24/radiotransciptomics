@@ -87,7 +87,11 @@ def pooled_evaluation(folds: list[FoldPredictions], cfg: dict, seed: int,
 
     # ── 4. Per-gene permutation test (within folds) + FDR ────────────────────
     metrics = compute_metrics(preds, targets, genes)
-    _, p = permutation_pvalues(preds, targets, n_permutations=n_perm, seed=seed, groups=fold_of)
+    _, p = permutation_pvalues(
+        preds, targets, n_permutations=n_perm, seed=seed, groups=fold_of,
+        device=ecfg.get("permutation_device", "auto"),
+        stop_exceed=ecfg.get("permutation_stop_exceed", 20),
+    )
     reject, p_corr, _, _ = multipletests(p, alpha=alpha, method=method)
 
     per_gene = pd.DataFrame({

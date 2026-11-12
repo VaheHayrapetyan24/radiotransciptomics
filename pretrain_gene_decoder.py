@@ -45,6 +45,7 @@ import torch.nn.functional as F
 import yaml
 
 from models.gene_decoder import GeneDecoder, RNAEncoder
+from utils.tcga import load_tcga_log
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s",
                     datefmt="%H:%M:%S")
@@ -83,16 +84,8 @@ def set_seed(seed: int):
 
 
 def load_tcga(args, log_base: float, min_detected_frac: float):
-    z = np.load(args.data, allow_pickle=False)
-    expr, genes, project = z["expr"].astype(np.float64), z["genes"].astype(str), z["project"].astype(str)
-
-    floor = float(z["gse_min_detected"]) if args.detection_floor == "auto" else float(args.detection_floor)
-    if floor > 0:
-        frac = float((expr[expr > 0] < floor).mean())
-        expr = np.where(expr < floor, 0.0, expr)
-        logger.info(f"Detection floor {floor:.4g} FPKM: {frac:.1%} of non-zero values set to 0")
-    detected = expr > 0
-    expr = np.log1p(expr) / np.log(log_base)
+    expr, detected, genes, project, floor = load_tcga_log(args.data, log_base, args.detection_floor)
+    genes = np.array(genes)
 
     # patient-level hold-out, stratified by project
     rng = np.random.default_rng(args.seed)

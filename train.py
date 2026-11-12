@@ -180,7 +180,11 @@ def significance_table(per_gene_df: pd.DataFrame, preds_np, targets_np,
     alpha = float(ecfg.get("alpha", 0.05))
     method = ecfg.get("fdr_method", "fdr_bh")
 
-    _, p = permutation_pvalues(preds_np, targets_np, n_permutations=n_perm, seed=seed)
+    _, p = permutation_pvalues(
+        preds_np, targets_np, n_permutations=n_perm, seed=seed,
+        device=ecfg.get("permutation_device", "auto"),
+        stop_exceed=ecfg.get("permutation_stop_exceed", 20),
+    )
     p_by_gene = pd.Series(p, index=gene_names)
     df = per_gene_df.copy()
     df["p_value"] = df["gene"].map(p_by_gene).to_numpy()
