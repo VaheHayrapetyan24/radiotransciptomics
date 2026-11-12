@@ -297,7 +297,7 @@ training:
   epochs: 100
   batch_size: 16 # train loader drops the last incomplete batch (per-gene Pearson loss)
   learning_rate: 5.0e-5
-  freeze_image_encoder: false # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
+  freeze_image_encoder: true # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
   image_encoder_learning_rate: 5.0e-5 # used only when freeze_image_encoder: false
   weight_decay: 1.0e-4
   warmup_frac: 0.1 # linear warmup over this fraction of all steps, then cosine decay
@@ -330,6 +330,16 @@ evaluation:
   alpha: 0.05
   fdr_method: "holm-sidak" # any statsmodels multipletests method, e.g. "holm-sidak"
 
+# ── Gene-decoder pretraining on TCGA (see FEATURES.md) ───────────────────────
+gene_pretraining:
+  # Checkpoint from pretrain_gene_decoder.py; null = train the decoder from scratch.
+  # Its decoder dims must match model.* (it is built from this same config).
+  checkpoint: "pretrained_models/gene_decoder_tcga_lung.pt" # "pretrained_models/gene_decoder_tcga_lung.pt"
+  restrict_hvg_to_vocab: true # per-fold HVGs are picked among the pretrained genes only
+  freeze_decoder: true # freeze decoder layers + head (gene queries stay trainable)
+  decoder_learning_rate: 1.0e-5 # LR of the pretrained gene side when not frozen
+  alignment_weight: 1.0 # MSE(CT latents, frozen RNA-encoder latents of TRAIN patients); 0 = off
+
 # ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
 imaging:
   enabled: true # CT patches are pre-extracted and ready
@@ -339,7 +349,7 @@ imaging:
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
-  # pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
 
   # Patch cache — pre-extracted patches saved as .npy files (one per patient).
   # Run: python precompute_patches.py   to populate this folder before training.

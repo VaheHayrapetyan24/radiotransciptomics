@@ -17,6 +17,12 @@ RadiogenomicsTransformer — Cross-Modal Encoder-Decoder
 
 Cross-attention maps (B, G, T[+1]) per decoder layer, averaged over heads, are
 returned with ``return_attention=True`` for interpretability.
+
+Gene-decoder pretraining (gene_pretraining.checkpoint, see FEATURES.md): a
+LatentBridge (K learned queries) is inserted between the encoder memory and the
+decoder, so the decoder reads K latent tokens as it did during TCGA pretraining.
+The bridge's latents are returned as ``latents`` for the alignment loss, and the
+attention maps are composed (gene→latent @ latent→token) so they stay (B, G, T[+1]).
 """
 
 from __future__ import annotations
@@ -24,63 +30,10 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+from models.gene_decoder import (  # noqa: F401  (DecoderLayerWithAttention re-exported)
+    DecoderLayerWithAttention, LatentBridge, decode_genes, make_decoder_parts)
 from models.image_encoder import CTImageEncoder
 from utils.tokenizer import RadiomicTokenizer
-
-
-class DecoderLayerWithAttention(nn.Module):
-    """
-    Pre-LN Transformer decoder layer (same layout as the encoder's
-    ``norm_first=True``) that also returns the head-averaged cross-attention
-    weights. ``nn.TransformerDecoderLayer`` does not expose them.
-    """
-
-    def __init__(
-        self,
-        d_model: int,
-        nhead: int,
-        dim_feedforward: int = 512,
-        dropout: float = 0.1,
-        activation: str = "gelu",
-    ):
-        super().__init__()
-        self.self_attn = nn.MultiheadAttention(d_model, nhead, dropout=dropout, batch_first=True)
-        self.cross_attn = nn.MultiheadAttention(d_model, nhead, dropout=dropout, batch_first=True)
-        self.ff = nn.Sequential(
-            nn.Linear(d_model, dim_feedforward),
-            nn.GELU() if activation == "gelu" else nn.ReLU(),
-            nn.Dropout(dropout),
-            nn.Linear(dim_feedforward, d_model),
-        )
-        self.norm1 = nn.LayerNorm(d_model)
-        self.norm2 = nn.LayerNorm(d_model)
-        self.norm3 = nn.LayerNorm(d_model)
-        self.drop1 = nn.Dropout(dropout)
-        self.drop2 = nn.Dropout(dropout)
-        self.drop3 = nn.Dropout(dropout)
-
-    def forward(
-        self,
-        tgt: torch.Tensor,
-        memory: torch.Tensor,
-        memory_key_padding_mask: torch.Tensor | None = None,
-        need_weights: bool = False,
-    ) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Returns (B, G, d_model) and, if ``need_weights``, (B, G, T) cross-attention."""
-        x = self.norm1(tgt)
-        tgt = tgt + self.drop1(self.self_attn(x, x, x, need_weights=False)[0])
-
-        x = self.norm2(tgt)
-        attn_out, attn_w = self.cross_attn(
-            x, memory, memory,
-            key_padding_mask=memory_key_padding_mask,
-            need_weights=need_weights,
-            average_attn_weights=True,
-        )
-        tgt = tgt + self.drop2(attn_out)
-
-        tgt = tgt + self.drop3(self.ff(self.norm3(tgt)))
-        return tgt, attn_w
 
 
 class RadiogenomicsTransformer(nn.Module):
@@ -116,6 +69,9 @@ class RadiogenomicsTransformer(nn.Module):
         use_image_encoder: bool = False,
         freeze_image_encoder: bool = False,
         patch_size: int = 64,
+        gene_decoder_state_path: str | None = None,
+        n_latents: int = 0,
+        freeze_decoder: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -162,43 +118,89 @@ class RadiogenomicsTransformer(nn.Module):
             enable_nested_tensor=False,
         )
 
-        # One learnable query per target gene
-        self.gene_queries = nn.Embedding(n_genes, d_model)
-        nn.init.normal_(self.gene_queries.weight, std=0.02)
+        # One learnable query per target gene + decoder layers + head. Same
+        # attribute names as models.gene_decoder.GeneDecoder (TCGA pretraining).
+        (self.gene_queries, self.decoder_layers,
+         self.decoder_norm, self.output_head) = make_decoder_parts(
+            n_genes, d_model, nhead, num_decoder_layers, dim_feedforward, dropout, activation)
 
-        self.decoder_layers = nn.ModuleList([
-            DecoderLayerWithAttention(d_model, nhead, dim_feedforward, dropout, activation)
-            for _ in range(num_decoder_layers)
-        ])
-        self.decoder_norm = nn.LayerNorm(d_model)
-
-        self.output_head = nn.Sequential(
-            nn.Linear(d_model, d_model // 2),
-            nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(d_model // 2, 1),
-        )
-        for m in self.output_head.modules():
-            if isinstance(m, nn.Linear):
-                nn.init.xavier_uniform_(m.weight)
-                nn.init.zeros_(m.bias)
+        # Optional bridge into the pretrained decoder's K-token latent space
+        self.gene_decoder_state_path = gene_decoder_state_path
+        self.latent_bridge = (LatentBridge(d_model, nhead, n_latents, dim_feedforward, dropout)
+                              if n_latents > 0 else None)
+        self.freeze_decoder = freeze_decoder and gene_decoder_state_path is not None
 
         if self.freeze_image_encoder:
             self.image_encoder.requires_grad_(False)
+        if self.freeze_decoder:
+            # gene_queries stay trainable: genes outside the TCGA vocabulary need to learn theirs
+            for mod in self.frozen_decoder_modules():
+                mod.requires_grad_(False)
+
+    def frozen_decoder_modules(self) -> list[nn.Module]:
+        return [self.decoder_layers, self.decoder_norm, self.output_head]
+
+    def decoder_parameters(self) -> list[nn.Parameter]:
+        """Gene-side parameters (own learning rate when a pretrained decoder is loaded)."""
+        mods = [self.gene_queries, *self.frozen_decoder_modules()]
+        return [p for m in mods for p in m.parameters()]
+
+    # ── Pretrained gene decoder ──────────────────────────────────────────────
+
+    def load_gene_decoder(self, gene_names: list[str]) -> dict:
+        """
+        Load decoder layers, norm and head from the TCGA checkpoint, and copy the
+        gene-query row of every target gene that is in the pretraining vocabulary
+        (matched by gene symbol). Genes outside it keep their random init.
+        """
+        ckpt = torch.load(self.gene_decoder_state_path, map_location="cpu", weights_only=False)
+        arch = ckpt["arch"]
+        mine = {"d_model": self.d_model,
+                "nhead": self.decoder_layers[0].self_attn.num_heads,
+                "num_decoder_layers": len(self.decoder_layers),
+                "dim_feedforward": self.decoder_layers[0].ff[0].out_features,
+                "n_latents": self.latent_bridge.latents.size(1) if self.latent_bridge else 0}
+        bad = {k: (arch[k], v) for k, v in mine.items() if arch[k] != v}
+        if bad:
+            raise ValueError(f"Gene-decoder checkpoint does not match the model "
+                             f"(checkpoint, model): {bad}. Re-run pretrain_gene_decoder.py "
+                             f"with the current config.")
+
+        state = ckpt["gene_decoder"]
+        for name in ("decoder_layers", "decoder_norm", "output_head"):
+            sub = {k[len(name) + 1:]: v for k, v in state.items() if k.startswith(name + ".")}
+            getattr(self, name).load_state_dict(sub)
+
+        vocab_idx = {g: i for i, g in enumerate(ckpt["vocab"])}
+        src = state["gene_queries.weight"]
+        hits = [(i, vocab_idx[g]) for i, g in enumerate(gene_names) if g in vocab_idx]
+        with torch.no_grad():
+            for i, j in hits:
+                self.gene_queries.weight[i] = src[j]
+        return {"n_genes": len(gene_names), "n_pretrained_queries": len(hits)}
 
     # ── Pretrained image encoder ─────────────────────────────────────────────
 
-    def load_pretrained(self):
+    def load_pretrained(self, gene_names: list[str] | None = None) -> dict:
+        info = {}
         if self.use_image_encoder and self.image_encoder_state_path:
             state = torch.load(self.image_encoder_state_path, map_location="cpu",
                                weights_only=True)
             self.image_encoder.load_state_dict(state)
+        if self.gene_decoder_state_path:
+            if gene_names is None:
+                raise ValueError("Loading a pretrained gene decoder needs the target gene names")
+            info = self.load_gene_decoder(gene_names)
+        return info
 
     def train(self, mode: bool = True):
-        """Keep a frozen image encoder in eval mode (fixed BN statistics, no dropout)."""
+        """Keep frozen parts in eval mode (fixed BN statistics, no dropout)."""
         super().train(mode)
         if self.freeze_image_encoder:
             self.image_encoder.eval()
+        if self.freeze_decoder:
+            for mod in self.frozen_decoder_modules():
+                mod.eval()
         return self
 
     # ── Forward ──────────────────────────────────────────────────────────────
@@ -212,10 +214,10 @@ class RadiogenomicsTransformer(nn.Module):
         """
         ct_features : (B, F_ct) scaled feature vector
         ct_patch    : (B, 2, D, H, W) — ch0 HU-windowed CT in [0, 1], ch1 mask
-        Returns {'predictions': (B, G)} and, with return_attention,
-        'cross_attention': (B, G, T[+1], n_dec_layers) averaged over heads.
+        Returns {'predictions': (B, G)}, 'latents': (B, K, d) when a LatentBridge
+        is used, and, with return_attention, 'cross_attention':
+        (B, G, T[+1], n_dec_layers) averaged over heads.
         """
-        B = ct_features.size(0)
         tokens = self.tokenizer(ct_features)                          # (B, T, d)
 
         if self.use_image_encoder:
@@ -225,17 +227,19 @@ class RadiogenomicsTransformer(nn.Module):
             tokens = torch.cat([tokens, img_tok], dim=1)              # (B, T+1, d)
 
         memory = self.encoder(tokens)
+        out = {}
+        bridge_w = None
+        if self.latent_bridge is not None:
+            memory, bridge_w = self.latent_bridge(memory, return_attention)  # (B, K, d)
+            out["latents"] = memory
 
-        tgt = self.gene_queries.weight.unsqueeze(0).expand(B, -1, -1)  # (B, G, d)
-        attn_maps = []
-        for layer in self.decoder_layers:
-            tgt, w = layer(tgt, memory, need_weights=return_attention)
-            if return_attention:
-                attn_maps.append(w)
-
-        preds = self.output_head(self.decoder_norm(tgt)).squeeze(-1)  # (B, G)
-        out = {"predictions": preds}
+        preds, attn_maps = decode_genes(self.gene_queries, self.decoder_layers,
+                                        self.decoder_norm, self.output_head,
+                                        memory, return_attention=return_attention)
+        out["predictions"] = preds                                    # (B, G)
         if return_attention:
+            if bridge_w is not None:  # gene→latent @ latent→token = gene→token
+                attn_maps = [w @ bridge_w for w in attn_maps]
             out["cross_attention"] = torch.stack(attn_maps, dim=-1)
         return out
 
@@ -252,6 +256,12 @@ def build_transformer_model(
 ) -> RadiogenomicsTransformer:
     mcfg = cfg["model"]
     icfg = cfg.get("imaging", {})
+    gcfg = cfg.get("gene_pretraining", {}) or {}
+    gene_ckpt = gcfg.get("checkpoint")
+    n_latents = 0
+    if gene_ckpt:
+        n_latents = int(torch.load(gene_ckpt, map_location="cpu",
+                                   weights_only=False)["arch"]["n_latents"])
     return RadiogenomicsTransformer(
         feature_names=feature_names,
         feature_groups=cfg["tokenizer"]["feature_groups"],
@@ -268,4 +278,7 @@ def build_transformer_model(
         image_encoder_state_path=icfg.get("pretrained_encoder"),
         freeze_image_encoder=cfg["training"].get("freeze_image_encoder", False),
         patch_size=icfg.get("patch_size", 64),
+        gene_decoder_state_path=gene_ckpt,
+        n_latents=n_latents,
+        freeze_decoder=gcfg.get("freeze_decoder", False),
     )

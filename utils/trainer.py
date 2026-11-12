@@ -83,20 +83,32 @@ class Trainer:
         self.epochs = tcfg["epochs"]
         self.grad_clip = tcfg.get("gradient_clip", 1.0)
 
-        self.criterion = RadiogenomicsLoss.from_config(tcfg.get("loss"))
+        gcfg = cfg.get("gene_pretraining", {}) or {}
+        pretrained_decoder = bool(gcfg.get("checkpoint"))
+        self.criterion = RadiogenomicsLoss.from_config(
+            tcfg.get("loss"),
+            alignment_weight=gcfg.get("alignment_weight", 0.0) if pretrained_decoder else 0.0)
 
         # ── Optimizer ─────────────────────────────────────────────────────────
-        # Frozen encoder params have requires_grad=False and are left out.
-        # A trainable encoder gets its own (usually lower) learning rate.
+        # Frozen params have requires_grad=False and are left out.
+        # A trainable pretrained image encoder and a pretrained gene decoder each
+        # get their own (usually lower) learning rate.
         base_lr = tcfg["learning_rate"]
         enc = getattr(model, "image_encoder", None)
         enc_ids = {id(p) for p in enc.parameters()} if enc is not None else set()
+        dec_ids = ({id(p) for p in model.decoder_parameters()}
+                   if pretrained_decoder and hasattr(model, "decoder_parameters") else set())
         enc_params = [p for p in model.parameters() if id(p) in enc_ids and p.requires_grad]
-        other_params = [p for p in model.parameters() if id(p) not in enc_ids and p.requires_grad]
+        dec_params = [p for p in model.parameters() if id(p) in dec_ids and p.requires_grad]
+        other_params = [p for p in model.parameters()
+                        if id(p) not in enc_ids | dec_ids and p.requires_grad]
         groups = [{"params": other_params, "lr": base_lr}]
         if enc_params:
             groups.append({"params": enc_params,
                            "lr": tcfg.get("image_encoder_learning_rate", base_lr)})
+        if dec_params:
+            groups.append({"params": dec_params,
+                           "lr": gcfg.get("decoder_learning_rate", base_lr)})
         self.optimizer = torch.optim.AdamW(groups, weight_decay=tcfg["weight_decay"])
 
         total_steps = self.epochs * len(train_loader)

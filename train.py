@@ -54,6 +54,7 @@ import yaml
 from statsmodels.stats.multitest import multipletests
 
 from models.cnn import build_cnn_model
+from models.gene_decoder import compute_latent_targets
 from models.radiogenomics_transformer import build_transformer_model
 from postprocess import postprocess
 from save_model_metrics import save_model_metrics
@@ -143,6 +144,14 @@ def validate_config(cfg: dict):
     if int(cfg["training"].get("kfold", 1) or 1) < 1:
         raise ValueError("training.kfold must be >= 1")
 
+    gcfg = cfg.get("gene_pretraining") or {}
+    if gcfg.get("checkpoint"):
+        if model_type != "transformer":
+            raise ValueError("gene_pretraining.checkpoint requires project.model=transformer")
+        if not Path(gcfg["checkpoint"]).exists():
+            raise FileNotFoundError(f"gene_pretraining.checkpoint not found: {gcfg['checkpoint']} "
+                                    "(run pretrain_gene_decoder.py first)")
+
 
 def shuffle_patch_map(patch_map, seed=0):
     """
@@ -218,7 +227,13 @@ def run_fold(
         model = build_transformer_model(cfg, meta["radiomic_names"], meta["n_genes"])
     else:
         model = build_cnn_model(cfg, meta["n_genes"])
-    model.load_pretrained()
+    if model_type == "transformer":
+        info = model.load_pretrained(gene_names=meta["gene_names"])
+        if info:
+            logger.info(f"Pretrained gene decoder loaded: {info['n_pretrained_queries']} / "
+                        f"{info['n_genes']} gene queries initialised from TCGA")
+    else:
+        model.load_pretrained()
     logger.info(f"Model: {model_type} | trainable params: {model.count_parameters():,}")
 
     # ── Train ─────────────────────────────────────────────────────────────────
@@ -476,6 +491,18 @@ def main():
         logger.info(f"CT patch map: {len(patch_map)} patches from {patch_dir}")
     train_transform = random_flip_rot90 if icfg.get("augment_ct_patches", False) else None
 
+    # ── Pretrained gene decoder (TCGA) ────────────────────────────────────────
+    gcfg = cfg.get("gene_pretraining") or {}
+    gene_ckpt = gcfg.get("checkpoint")
+    candidate_genes = None
+    if gene_ckpt:
+        vocab = torch.load(gene_ckpt, map_location="cpu", weights_only=False)["vocab"]
+        logger.info(f"Gene pretraining: {gene_ckpt} | vocabulary {len(vocab)} genes | "
+                    f"alignment_weight={gcfg.get('alignment_weight', 0.0)} | "
+                    f"freeze_decoder={gcfg.get('freeze_decoder', False)}")
+        if gcfg.get("restrict_hvg_to_vocab", True):
+            candidate_genes = set(vocab)
+
     # ── Folds ─────────────────────────────────────────────────────────────────
     fold_results = []
     for fold, (idx_train, idx_val, idx_test) in enumerate(splits):
@@ -484,6 +511,13 @@ def main():
             logger.info(f"{'═' * 20} Fold {fold + 1}/{n_folds} → {fold_dir} {'═' * 20}")
 
         set_seed(seed)  # same initial weights / data order in every fold
+
+        train_latents = None
+        if gene_ckpt and gcfg.get("alignment_weight", 0.0) > 0:
+            train_latents, n_present, n_vocab = compute_latent_targets(
+                gene_ckpt, data["rna_arr"], data["gene_names"], idx_train)
+            logger.info(f"Alignment targets: RNA-encoder latents {train_latents.shape[1:]} for "
+                        f"{len(idx_train)} train patients ({n_present}/{n_vocab} vocab genes present)")
 
         train_ds, val_ds, test_ds, meta = build_split_datasets(
             data, idx_train, idx_val, idx_test,
@@ -494,6 +528,8 @@ def main():
             min_detected_frac=dcfg.get("min_detected_frac", 0.0),
             patch_map=patch_map,
             train_transform=train_transform,
+            candidate_genes=candidate_genes,
+            train_latents=train_latents,
         )
         fold_results.append(run_fold(cfg, args, train_ds, val_ds, test_ds, meta,
                                      fold_dir, device, seed,

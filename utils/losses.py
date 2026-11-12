@@ -7,6 +7,8 @@ Combined loss for cross-modal transcriptomic prediction (inputs are (B, G)):
     + pearson_w      * (1 - mean per-sample Pearson r)   (across genes: profile shape)
     + pearson_gene_w * (1 - mean per-gene Pearson r)     (across the batch: ranking of patients)
     + variance_w     * mean(relu(std_target - std_pred))  (per sample, anti-collapse)
+    + alignment_w    * MSE(CT latents, RNA-encoder latents)  (only with a pretrained
+                       gene decoder and only on batches that carry latent targets)
 
 Pearson r is the cosine similarity of mean-centred vectors.
 """
@@ -38,24 +40,30 @@ def variance_loss(preds: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
 
 class RadiogenomicsLoss(nn.Module):
     def __init__(self, mse_weight: float = 1.0, pearson_weight: float = 1.0,
-                 pearson_gene_weight: float = 1.0, variance_weight: float = 0.5):
+                 pearson_gene_weight: float = 1.0, variance_weight: float = 0.5,
+                 alignment_weight: float = 0.0):
         super().__init__()
         self.mse_w = mse_weight
         self.pearson_w = pearson_weight
         self.pearson_gene_w = pearson_gene_weight
         self.variance_w = variance_weight
+        self.alignment_w = alignment_weight
 
     @classmethod
-    def from_config(cls, loss_cfg: dict | None) -> "RadiogenomicsLoss":
+    def from_config(cls, loss_cfg: dict | None,
+                    alignment_weight: float = 0.0) -> "RadiogenomicsLoss":
         loss_cfg = loss_cfg or {}
         return cls(
             mse_weight=loss_cfg.get("mse_weight", 1.0),
             pearson_weight=loss_cfg.get("pearson_weight", 0.5),
             pearson_gene_weight=loss_cfg.get("pearson_gene_weight", 0.5),
             variance_weight=loss_cfg.get("variance_weight", 0.5),
+            alignment_weight=alignment_weight,
         )
 
-    def forward(self, preds: torch.Tensor, targets: torch.Tensor) -> dict:
+    def forward(self, preds: torch.Tensor, targets: torch.Tensor,
+                latents: torch.Tensor | None = None,
+                latent_targets: torch.Tensor | None = None) -> dict:
         terms = {
             "mse_loss": F.mse_loss(preds, targets),
             "pearson_loss": pearson_loss(preds, targets, dim=-1),
@@ -68,4 +76,8 @@ class RadiogenomicsLoss(nn.Module):
             + self.pearson_gene_w * terms["pearson_gene_loss"]
             + self.variance_w * terms["variance_loss"]
         )
+        if latents is not None and latent_targets is not None:
+            terms["alignment_loss"] = F.mse_loss(latents, latent_targets)
+            if self.alignment_w:
+                total = total + self.alignment_w * terms["alignment_loss"]
         return {"loss": total, **{k: v.detach() for k, v in terms.items()}}

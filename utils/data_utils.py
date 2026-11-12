@@ -74,6 +74,7 @@ class RadiogenomicsDataset(Dataset):
     radiomic_names : length F_ct
     patch_map      : {patient_id -> .npy path}; if given, every sample must have a patch
     transform      : optional callable applied to the patch tensor (train-time augmentation)
+    latent_targets : optional (N, K, d) RNA-encoder latents (alignment loss, train split only)
     """
 
     def __init__(
@@ -85,7 +86,10 @@ class RadiogenomicsDataset(Dataset):
         radiomic_names: List[str],
         patch_map:      Optional[Dict[str, str]] = None,
         transform:      Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        latent_targets: Optional[np.ndarray] = None,
     ):
+        self.latent_targets = (None if latent_targets is None
+                               else torch.as_tensor(latent_targets, dtype=torch.float32))
         self.ct_features    = torch.as_tensor(ct_features, dtype=torch.float32)
         self.rnaseq         = torch.as_tensor(rnaseq, dtype=torch.float32)
         self.sample_ids     = list(sample_ids)
@@ -111,6 +115,8 @@ class RadiogenomicsDataset(Dataset):
             "rnaseq":      self.rnaseq[idx],        # (G,)
             "sample_id":   pid,
         }
+        if self.latent_targets is not None:
+            item["rna_latent"] = self.latent_targets[idx]   # (K, d)
         if self.patch_map:
             patch = torch.from_numpy(np.load(self.patch_map[pid]).astype(np.float32))
             if patch.shape != self.patch_shape:
@@ -372,13 +378,16 @@ def preprocess_split(
     n_hvg:           int = 2000,
     cancer_gene_list_path: Optional[str] = None,
     min_detected_frac: float = 0.0,
+    candidate_genes: Optional[set] = None,
 ) -> Dict:
     """
     Gene filtering/selection, imputation and scaling fitted on the train indices only.
 
     1. Keep genes detected (non-NA in the raw data) in at least
        ``min_detected_frac`` of the TRAIN patients.
-    2. Among those, ``n_hvg`` most variable genes on train, or the OncoKB cancer
+    2. Optionally restrict to ``candidate_genes`` (e.g. the vocabulary of a
+       pretrained gene decoder).
+    3. Among those, ``n_hvg`` most variable genes on train, or the OncoKB cancer
        genes when ``n_hvg == 0``.
     Returns a dict of numpy arrays per split (val entries are None when idx_val
     is empty) plus the fitted objects and selected names.
@@ -392,6 +401,11 @@ def preprocess_split(
                     f"{len(keep)} / {rna_arr.shape[1]} genes")
     else:
         keep = np.arange(rna_arr.shape[1])
+
+    if candidate_genes is not None:
+        n_before = len(keep)
+        keep = np.array([i for i in keep if data["gene_names"][i] in candidate_genes], dtype=int)
+        logger.info(f"Restricted to the pretrained gene vocabulary: {len(keep)} / {n_before} genes")
 
     if n_hvg == 0:
         if not cancer_gene_list_path:
@@ -432,23 +446,27 @@ def build_split_datasets(
     min_detected_frac: float = 0.0,
     patch_map:       Optional[Dict[str, str]] = None,
     train_transform: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+    candidate_genes: Optional[set] = None,
+    train_latents:   Optional[np.ndarray] = None,
 ) -> Tuple[RadiogenomicsDataset, Optional[RadiogenomicsDataset], RadiogenomicsDataset, Dict]:
     """
     Fit preprocessing on the train indices and build (train_ds, val_ds, test_ds, meta).
-    ``val_ds`` is None when ``idx_val`` is empty.
+    ``val_ds`` is None when ``idx_val`` is empty. ``train_latents`` (rows in
+    ``idx_train`` order) are attached to the train dataset only.
     """
     logger.info(f"Split: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
     p = preprocess_split(data, idx_train, idx_val, idx_test, radiomic_scaler,
-                         rnaseq_scaler, n_hvg, cancer_gene_list_path, min_detected_frac)
+                         rnaseq_scaler, n_hvg, cancer_gene_list_path, min_detected_frac,
+                         candidate_genes)
     sample_ids = data["sample_ids"]
 
-    def make_ds(split, idx, transform=None):
+    def make_ds(split, idx, transform=None, latents=None):
         if p[f"ct_{split}"] is None:
             return None
         return RadiogenomicsDataset(
             p[f"ct_{split}"], p[f"rna_{split}"], [sample_ids[i] for i in idx],
             p["gene_names"], data["radiomic_names"],
-            patch_map=patch_map, transform=transform,
+            patch_map=patch_map, transform=transform, latent_targets=latents,
         )
 
     meta = {
@@ -461,7 +479,7 @@ def build_split_datasets(
         "n_genes":         len(p["gene_names"]),
         "sample_ids":      sample_ids,
     }
-    return (make_ds("train", idx_train, train_transform), make_ds("val", idx_val),
+    return (make_ds("train", idx_train, train_transform, train_latents), make_ds("val", idx_val),
             make_ds("test", idx_test), meta)
 
 

@@ -53,8 +53,12 @@ def run_epoch(
             if patch is not None:
                 patch = patch.to(device, non_blocking=True)
 
+            lat_t = batch.get("rna_latent")
+            if lat_t is not None:
+                lat_t = lat_t.to(device, non_blocking=True)
+
             out = model(ct_features=ct, ct_patch=patch)
-            loss_dict = criterion(out["predictions"], rna)
+            loss_dict = criterion(out["predictions"], rna, out.get("latents"), lat_t)
 
             if train:
                 optimizer.zero_grad(set_to_none=True)
