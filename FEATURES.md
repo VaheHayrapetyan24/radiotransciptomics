@@ -155,6 +155,67 @@ What this shows:
   - Give the transformer a linear clinical shortcut (predict the residual after the clinical low-rank model), then test whether CT explains the residual.
   - Run the imaging-shuffle control (`shuffle_patch_map` in `train.py`).
 
+### Re-run at 2,000 HVGs (2026-11-12)
+
+`n_hvg: 2000` (1,765 genes in the pooled set), transformer trained for 150 epochs; otherwise the same as above. The baselines were re-run at the same setting, so all rows share folds, patients and genes.
+
+| Run | Inputs | Pooled r | Significant |
+|---|---|---|---|
+| `run_1794479360` (transformer) | all tokens + CT patch | 0.202 | 282 |
+| `baseline_all_1794489066` `tcga_pca` | all features | 0.132 | 157 |
+| `baseline_tokenizer_1794489448` `tcga_pca` | tokenizer features | 0.135 | 173 |
+| `baseline_clinical_1794489420` `tcga_pca` | clinical only | 0.217 | 332 |
+
+Paired patient bootstrap (within folds, 2,000 samples; difference in mean per-gene r):
+
+- **transformer − linear all features:** +0.070 (95% CI +0.004 to +0.124). The transformer wins on 72% of genes.
+- **transformer − linear tokenizer:** +0.067 (95% CI +0.009 to +0.117). The transformer wins on 71% of genes.
+- **transformer − linear clinical:** −0.015 (95% CI −0.063 to +0.030). The transformer wins on 43% of genes.
+- **linear clinical − linear all features:** +0.085 (95% CI +0.028 to +0.136).
+
+What this shows: the transformer handles the noisy imaging columns much better than ridge does, because adding them *hurts* the linear model. But the transformer still does not beat clinical variables alone, so the conclusion from the 1,000-HVG ablation stands.
+
+## Clinical-residual model (`residual:` in `configs/config.yaml`)
+
+**What:** prediction = **linear clinical offset** + **network output**. The offset is the `tcga_pca` low-rank ridge fitted on clinical features only. It is fixed, not trained with the network. The network therefore only gets credit for expression the clinical model misses. This directly tests whether CT (semantic, radiomic or patch) adds information beyond clinical variables, in the same spirit as testing incremental value over a clinical model [12].
+
+**How:**
+
+- Per fold, preprocessing (HVGs, scaling) is fitted on train as usual.
+- Test offset: the low-rank ridge fitted on all train patients. This is identical to the `tcga_pca` clinical baseline, so "offset alone" reproduces it exactly (0.2173).
+- Train offset: **cross-fitted** (`inner_folds`: 5), so each patient's offset comes from a model that did not see them. An in-sample fit would leave train residuals that are smaller than test residuals, and the network would learn to undo the offset's overfit.
+- The loss is on the total prediction. The runner, the attention analysis and the saved predictions all include the offset.
+- The network still sees every enabled token, clinical ones included. Disable the `clinical_*` groups in `tokenizer.feature_groups` to force it onto imaging only.
+- Outputs:
+  - `residual_gain.txt`: pooled mean per-gene r of offset + network vs offset alone, with a paired patient bootstrap within folds.
+  - `residual_gain_per_gene.csv`
+  - `fold_*/offset_predictions.csv`
+
+**Config:** `enabled`, `feature_set` (clinical), `axes` (`tcga` | `gse`), `pca_components` (20), `inner_folds` (5), `tcga_path`, `n_bootstrap` (2000).
+
+**Files:**
+
+- `utils/lowrank.py`: `LowRankRidge`, `TCGAAxes`, `feature_idx` and `clinical_offsets`. Moved out of `baseline.py`, which now imports them.
+- `train.py`: `make_offset_fn`, `residual_gain`.
+- `utils/data_utils.py`: `offsets` / `offset_fn`.
+- `utils/runner.py`, `utils/attention_analysis.py`: add the offset to the prediction.
+
+**Run:** set `residual.enabled: true` and run `python train.py`.
+
+### First result (2026-11-12, `outputs/run_1794489791`)
+
+Setup: all tokens + CT patch, 2,000 HVGs (1,765 pooled genes), 150 epochs, frozen pretrained decoder; otherwise the same as `run_1794479360`.
+
+| | Pooled mean per-gene r | Significant |
+|---|---|---|
+| Offset alone (= `tcga_pca`, clinical) | 0.217 | 332 |
+| Offset + network | 0.228 | 331 |
+
+- **Gain:** +0.011 (95% CI −0.030 to +0.054). It improves 50.7% of genes.
+- **Per-gene gains:** SD 0.098, which is about what you expect from noise at n=117 (1/√117 ≈ 0.092). Gains and losses are roughly symmetric: 279 genes gain more than 0.1 and 207 lose more than 0.1.
+- The largest gains are extracellular-matrix / stromal genes (FBN1, COL15A1, DPT, COL6A1, EMILIN1). That is biologically plausible for CT, but it is **a hypothesis, not a finding**: it is the top of 1,765 noisy differences.
+- What this shows: residual learning removes the transformer's clinical deficit (it now matches or slightly exceeds the clinical model instead of trailing it). But **there is still no evidence that CT explains the clinical residual.**
+
 ### Datasets
 
 - **GSE103584 / NSCLC Radiogenomics** (downstream, 130 patients):
@@ -179,3 +240,4 @@ What this shows:
 9. Goldman M.J. et al. Visualizing and interpreting cancer genomics data via the Xena platform. *Nat. Biotechnol.* 38:675–678 (2020). <https://doi.org/10.1038/s41587-020-0546-8>
 10. The Cancer Genome Atlas Research Network. Comprehensive molecular profiling of lung adenocarcinoma. *Nature* 511:543–550 (2014). <https://doi.org/10.1038/nature13385>
 11. The Cancer Genome Atlas Research Network. Comprehensive genomic characterization of squamous cell lung cancers. *Nature* 489:519–525 (2012). <https://doi.org/10.1038/nature11404>
+12. Pencina M.J., D'Agostino R.B. Sr, D'Agostino R.B. Jr, Vasan R.S. Evaluating the added predictive ability of a new marker: from area under the ROC curve to reclassification and beyond. *Stat. Med.* 27:157–172 (2008). <https://doi.org/10.1002/sim.2929>

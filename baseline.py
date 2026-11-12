@@ -57,65 +57,19 @@ from train import aggregate_folds, load_config, significance_table, validate_con
 from utils.data_utils import load_aligned_data, make_kfold_splits, make_single_split, preprocess_split
 from utils.metrics import print_and_save_metrics_summary
 from utils.pooled_eval import to_expression_scale
-from utils.tcga import load_tcga_log
-from utils.tokenizer import RadiomicTokenizer
+from utils.lowrank import (FEATURE_SETS, RIDGE_ALPHAS, LowRankRidge, TCGAAxes, feature_idx,
+                           pca_axes)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
                     datefmt="%H:%M:%S")
 logger = logging.getLogger("baseline")
 
 MODELS = ["ridge", "pls", "tcga_pca", "gse_pca"]
-FEATURE_SETS = ["tokenizer", "clinical", "imaging", "all"]
-RIDGE_ALPHAS = np.logspace(-2, 5, 15)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Models
 # ─────────────────────────────────────────────────────────────────────────────
-
-class LowRankRidge:
-    """
-    Y ≈ ridge(X) @ W, with W (k × G) fixed orthonormal gene axes.
-    Training scores are Y_train @ W.T; predictions are projected back with W.
-    """
-
-    def __init__(self, axes: np.ndarray):
-        self.W = axes
-        self.ridge = RidgeCV(alphas=RIDGE_ALPHAS, alpha_per_target=True)
-
-    def fit(self, X: np.ndarray, Y: np.ndarray):
-        self.ridge.fit(X, Y @ self.W.T)
-        return self
-
-    def predict(self, X: np.ndarray) -> np.ndarray:
-        return self.ridge.predict(X) @ self.W
-
-
-def pca_axes(Y: np.ndarray, k: int) -> np.ndarray:
-    """Top-k principal axes (k × G) of column-centred Y."""
-    Yc = Y - Y.mean(axis=0)
-    _, _, vt = np.linalg.svd(Yc, full_matrices=False)
-    return vt[:min(k, vt.shape[0])]
-
-
-class TCGAAxes:
-    """TCGA lung expression, harmonised like GSE (utils/tcga.py); PCA axes per gene list."""
-
-    def __init__(self, path: str, log_base: float):
-        expr, _, genes, project, _ = load_tcga_log(path, log_base)
-        self.expr, self.genes = expr, genes
-        self.col = {g: i for i, g in enumerate(genes)}
-        logger.info(f"TCGA for tcga_pca: {expr.shape[0]} patients "
-                    f"({pd.Series(project).value_counts().to_dict()}) × {len(genes)} genes")
-
-    def axes(self, gene_names: list[str], k: int) -> tuple[np.ndarray, float]:
-        """Axes over ``gene_names`` (z-scored within TCGA) and their explained variance."""
-        x = self.expr[:, [self.col[g] for g in gene_names]]
-        x = (x - x.mean(axis=0)) / np.maximum(x.std(axis=0, ddof=1), 1e-6)
-        W = pca_axes(x, k)
-        explained = float(((x @ W.T) ** 2).sum() / (x ** 2).sum())
-        return W, explained
-
 
 def make_model(name: str, args, p: dict, tcga: TCGAAxes | None):
     if name == "ridge":
@@ -137,21 +91,6 @@ def make_model(name: str, args, p: dict, tcga: TCGAAxes | None):
 # ─────────────────────────────────────────────────────────────────────────────
 # Features / genes
 # ─────────────────────────────────────────────────────────────────────────────
-
-def feature_idx(cfg: dict, feature_names: list[str], feature_set: str) -> np.ndarray:
-    if feature_set == "all":
-        return np.arange(len(feature_names))
-    tok = RadiomicTokenizer(feature_names, cfg["tokenizer"]["feature_groups"], d_model=8)
-    groups = [(n, idx) for n, idx in zip(tok.group_names, tok.group_indices)]
-    if feature_set == "clinical":
-        groups = [(n, idx) for n, idx in groups if n.startswith("clinical_")]
-    elif feature_set == "imaging":
-        groups = [(n, idx) for n, idx in groups if not n.startswith("clinical_")]
-    if not groups:
-        raise ValueError(f"No enabled tokenizer groups for feature set '{feature_set}'")
-    logger.info(f"Feature set '{feature_set}': groups {[n for n, _ in groups]}")
-    return np.array(sorted(i for _, idx in groups for i in idx), dtype=int)
-
 
 def candidate_genes(cfg: dict, tcga: TCGAAxes | None) -> set | None:
     cand = None
@@ -185,8 +124,8 @@ def main():
         args.feature_set = "all"
 
     cfg = load_config(args.config)
-    validate_config(cfg)
     os.chdir(Path(__file__).resolve().parent)
+    validate_config(cfg)
 
     dcfg, icfg = cfg["data"], cfg.get("imaging", {}) or {}
     seed = cfg["project"].get("seed", 42)

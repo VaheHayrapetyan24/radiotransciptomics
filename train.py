@@ -68,6 +68,7 @@ from utils.data_utils import (
     random_flip_rot90,
 )
 from utils.losses import RadiogenomicsLoss
+from utils.lowrank import TCGAAxes, clinical_offsets, feature_idx, pca_axes
 from utils.metrics import permutation_pvalues, print_and_save_metrics_summary
 from utils.pooled_eval import pooled_evaluation, to_expression_scale
 from utils.runner import run_epoch
@@ -151,6 +152,14 @@ def validate_config(cfg: dict):
         if not Path(gcfg["checkpoint"]).exists():
             raise FileNotFoundError(f"gene_pretraining.checkpoint not found: {gcfg['checkpoint']} "
                                     "(run pretrain_gene_decoder.py first)")
+
+    rcfg = cfg.get("residual") or {}
+    if rcfg.get("enabled", False):
+        if rcfg.get("axes", "tcga") not in ("tcga", "gse"):
+            raise ValueError("residual.axes must be 'tcga' or 'gse'")
+        if rcfg.get("axes", "tcga") == "tcga" and not Path(rcfg.get("tcga_path", "")).exists():
+            raise FileNotFoundError(f"residual.tcga_path not found: {rcfg.get('tcga_path')} "
+                                    "(run preprocessing/prepare_tcga_rnaseq.py first)")
 
 
 def shuffle_patch_map(patch_map, seed=0):
@@ -275,6 +284,15 @@ def run_fold(
     ).set_axis(pd.Index(test_ds.sample_ids, name="sample_id"), axis=0).to_csv(
         output_dir / "test_predictions.csv", float_format="%.6f")
 
+    offset_fold = None
+    if getattr(test_ds, "offsets", None) is not None:
+        offset_np = test_ds.offsets.numpy()
+        pd.DataFrame(offset_np, columns=[f"Offset {g}" for g in genes],
+                     index=pd.Index(test_ds.sample_ids, name="sample_id")).to_csv(
+            output_dir / "offset_predictions.csv", float_format="%.6f")
+        offset_fold = to_expression_scale(offset_np, targets_np, meta["rnaseq_scaler"],
+                                          test_ds.sample_ids, genes)
+
     per_gene_df, _, test_metrics = save_model_metrics(
         output_dir=output_dir / "trained_metrics",
         preds_np=preds_np,
@@ -329,6 +347,7 @@ def run_fold(
         "per_gene_df": per_gene_df,
         "fold_predictions": to_expression_scale(
             preds_np, targets_np, meta["rnaseq_scaler"], test_ds.sample_ids, genes),
+        "offset_predictions": offset_fold,
         **train_info,
     }
 
@@ -411,6 +430,89 @@ def aggregate_folds(fold_results: list[dict], output_dir: Path, cfg: dict, seed:
     return pooled
 
 
+def _pooled_gene_r(preds: np.ndarray, targets: np.ndarray, fold_of: np.ndarray) -> np.ndarray:
+    """Per-gene Pearson r on rows centred within their fold."""
+    p, t = preds.copy(), targets.copy()
+    for k in np.unique(fold_of):
+        m = fold_of == k
+        p[m] -= p[m].mean(0)
+        t[m] -= t[m].mean(0)
+    return (p * t).sum(0) / np.sqrt((p * p).sum(0) * (t * t).sum(0) + 1e-12)
+
+
+def residual_gain(fold_results: list[dict], output_dir: Path, cfg: dict, seed: int) -> dict:
+    """
+    Clinical-residual model: does the network add anything to its linear offset?
+    Pooled out-of-fold mean per-gene r of (offset + network) vs the offset alone,
+    on the genes selected in every fold, with a paired patient bootstrap
+    (resampled within folds). Writes residual_gain.txt and residual_gain_per_gene.csv.
+    """
+    folds = [(r["fold_predictions"], r["offset_predictions"]) for r in fold_results]
+    common = set(folds[0][0].gene_names).intersection(*(f.gene_names for f, _ in folds[1:]))
+    genes = [g for g in folds[0][0].gene_names if g in common]
+    P, O, T, fold_of = [], [], [], []
+    for k, (f, o) in enumerate(folds):
+        col = [f.gene_names.index(g) for g in genes]
+        P.append(f.preds[:, col]); O.append(o.preds[:, col]); T.append(f.targets[:, col])
+        fold_of += [k] * len(f.sample_ids)
+    P, O, T, fold_of = np.vstack(P), np.vstack(O), np.vstack(T), np.asarray(fold_of)
+
+    r_full, r_off = _pooled_gene_r(P, T, fold_of), _pooled_gene_r(O, T, fold_of)
+    n_boot = int((cfg.get("residual") or {}).get("n_bootstrap", 2000))
+    rng = np.random.default_rng(seed)
+    by_fold = [np.flatnonzero(fold_of == k) for k in np.unique(fold_of)]
+    diffs = np.empty(n_boot)
+    for b in range(n_boot):
+        idx = np.concatenate([rng.choice(ix, size=len(ix)) for ix in by_fold])
+        diffs[b] = (_pooled_gene_r(P[idx], T[idx], fold_of[idx]).mean()
+                    - _pooled_gene_r(O[idx], T[idx], fold_of[idx]).mean())
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    res = {"n_genes": len(genes), "r_offset": float(r_off.mean()), "r_full": float(r_full.mean()),
+           "gain": float(r_full.mean() - r_off.mean()), "ci_low": float(lo), "ci_high": float(hi),
+           "frac_genes_improved": float((r_full > r_off).mean())}
+    text = "\n".join([
+        "─" * 60,
+        f"  Clinical-residual model: offset + network vs offset alone",
+        f"  pooled out-of-fold, {len(genes)} genes, within-fold centred",
+        "─" * 60,
+        f"    mean per-gene r, offset alone      : {res['r_offset']:.4f}",
+        f"    mean per-gene r, offset + network  : {res['r_full']:.4f}",
+        f"    gain                               : {res['gain']:+.4f} "
+        f"(95% CI {lo:+.4f} to {hi:+.4f}, {n_boot} paired patient bootstraps)",
+        f"    genes improved                     : {res['frac_genes_improved']:.1%}",
+        "─" * 60])
+    logger.info("\n" + text)
+    (output_dir / "residual_gain.txt").write_text(text + "\n")
+    pd.DataFrame({"gene": genes, "r_offset": r_off, "r_full": r_full,
+                  "gain": r_full - r_off}).sort_values("gain", ascending=False).to_csv(
+        output_dir / "residual_gain_per_gene.csv", index=False, float_format="%.6f")
+    return res
+
+
+def make_offset_fn(cfg: dict, data: dict, tcga: TCGAAxes | None, seed: int):
+    """Per-fold offsets for the clinical-residual model (see utils/lowrank.clinical_offsets)."""
+    rcfg = cfg["residual"]
+    fidx = feature_idx(cfg, data["radiomic_names"], rcfg.get("feature_set", "clinical"))
+    k = int(rcfg.get("pca_components", 20))
+
+    def fn(p: dict) -> dict:
+        if tcga is not None:
+            W, ev = tcga.axes(p["gene_names"], k)
+        else:
+            W = pca_axes(p["rna_train"], k)
+        sel = lambda X: None if X is None else X[:, fidx]
+        off_tr, (off_val, off_te) = clinical_offsets(
+            sel(p["ct_train"]), p["rna_train"], [sel(p["ct_val"]), sel(p["ct_test"])],
+            W, inner_folds=int(rcfg.get("inner_folds", 5)), seed=seed)
+        r_tr = _pooled_gene_r(off_tr, p["rna_train"], np.zeros(len(off_tr), dtype=int)).mean()
+        logger.info(f"Residual offset: {len(fidx)} '{rcfg.get('feature_set', 'clinical')}' features, "
+                    f"{len(W)} {rcfg.get('axes', 'tcga')} axes | cross-fitted train mean gene r "
+                    f"{r_tr:.3f}")
+        return {"train": off_tr, "val": off_val, "test": off_te}
+
+    return fn
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
@@ -426,6 +528,7 @@ def main():
     args.config = str(Path(args.config).resolve())  # before the chdir below
 
     cfg = load_config(args.config)
+    os.chdir(Path(__file__).resolve().parent)  # relative config paths are relative to the project root
     validate_config(cfg)
 
     device = args.device or cfg["project"].get("device", "cpu")
@@ -447,9 +550,6 @@ def main():
     dcfg = cfg["data"]
     logger.info("Pipeline mode: " + ("TABULAR + CT IMAGE" if icfg.get("enabled") else "TABULAR ONLY")
                 + f" | model: {cfg['project'].get('model', 'transformer')}")
-
-    # Relative paths in the config are relative to the project root
-    os.chdir(Path(__file__).resolve().parent)
 
     train_frac = dcfg.get("train_frac", 0.85)
     val_frac = dcfg.get("val_frac", 0.0)
@@ -507,6 +607,20 @@ def main():
         if gcfg.get("restrict_hvg_to_vocab", True):
             candidate_genes = set(vocab)
 
+    # ── Clinical-residual offsets ─────────────────────────────────────────────
+    rcfg = cfg.get("residual") or {}
+    offset_fn = None
+    if rcfg.get("enabled", False):
+        tcga = (TCGAAxes(rcfg.get("tcga_path", "data/tcga_lung/tcga_lung_fpkm.npz"),
+                         dcfg.get("rnaseq_log_base", 10))
+                if rcfg.get("axes", "tcga") == "tcga" else None)
+        if tcga is not None:  # TCGA axes need every selected gene to exist in TCGA
+            candidate_genes = (set(tcga.genes) if candidate_genes is None
+                               else candidate_genes & set(tcga.genes))
+        offset_fn = make_offset_fn(cfg, data, tcga, seed)
+        logger.info(f"Clinical-residual model ON: offset from '{rcfg.get('feature_set', 'clinical')}' "
+                    f"features, network predicts the residual")
+
     # ── Folds ─────────────────────────────────────────────────────────────────
     fold_results = []
     for fold, (idx_train, idx_val, idx_test) in enumerate(splits):
@@ -534,6 +648,7 @@ def main():
             train_transform=train_transform,
             candidate_genes=candidate_genes,
             train_latents=train_latents,
+            offset_fn=offset_fn,
         )
         fold_results.append(run_fold(cfg, args, train_ds, val_ds, test_ds, meta,
                                      fold_dir, device, seed,
@@ -541,6 +656,8 @@ def main():
 
     if n_folds > 1:
         aggregate_folds(fold_results, output_dir, cfg, seed)
+        if offset_fn is not None:
+            residual_gain(fold_results, output_dir, cfg, seed)
     logger.info("Done.")
 
 

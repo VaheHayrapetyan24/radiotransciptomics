@@ -345,6 +345,19 @@ gene_pretraining:
   decoder_learning_rate: 1.0e-5 # LR of the pretrained gene side when not frozen
   alignment_weight: 1.0 # MSE(CT latents, frozen RNA-encoder latents of TRAIN patients); 0 = off
 
+# ── Clinical-residual model (see FEATURES.md) ────────────────────────────────
+# prediction = linear low-rank offset (fitted on `feature_set` only) + network output,
+# so the network is credited only for what the linear clinical model misses.
+# Train offsets are cross-fitted (inner_folds); test offsets = the tcga_pca baseline.
+residual:
+  enabled: false
+  feature_set: "clinical" # tokenizer | clinical | imaging | all (columns of the offset model)
+  axes: "tcga" # tcga | gse — gene axes of the low-rank head
+  pca_components: 20
+  inner_folds: 5
+  tcga_path: "data/tcga_lung/tcga_lung_fpkm.npz"
+  n_bootstrap: 2000 # paired patient bootstrap: (offset + network) vs offset alone
+
 # ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
 imaging:
   enabled: true # CT patches are pre-extracted and ready

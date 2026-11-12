@@ -75,6 +75,8 @@ class RadiogenomicsDataset(Dataset):
     patch_map      : {patient_id -> .npy path}; if given, every sample must have a patch
     transform      : optional callable applied to the patch tensor (train-time augmentation)
     latent_targets : optional (N, K, d) RNA-encoder latents (alignment loss, train split only)
+    offsets        : optional (N, G) fixed per-patient predictions the model's output is added
+                     to (clinical-residual model, utils/lowrank.clinical_offsets)
     """
 
     def __init__(
@@ -87,7 +89,9 @@ class RadiogenomicsDataset(Dataset):
         patch_map:      Optional[Dict[str, str]] = None,
         transform:      Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         latent_targets: Optional[np.ndarray] = None,
+        offsets:        Optional[np.ndarray] = None,
     ):
+        self.offsets = None if offsets is None else torch.as_tensor(offsets, dtype=torch.float32)
         self.latent_targets = (None if latent_targets is None
                                else torch.as_tensor(latent_targets, dtype=torch.float32))
         self.ct_features    = torch.as_tensor(ct_features, dtype=torch.float32)
@@ -117,6 +121,8 @@ class RadiogenomicsDataset(Dataset):
         }
         if self.latent_targets is not None:
             item["rna_latent"] = self.latent_targets[idx]   # (K, d)
+        if self.offsets is not None:
+            item["offset"] = self.offsets[idx]              # (G,)
         if self.patch_map:
             patch = torch.from_numpy(np.load(self.patch_map[pid]).astype(np.float32))
             if patch.shape != self.patch_shape:
@@ -448,17 +454,21 @@ def build_split_datasets(
     train_transform: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     candidate_genes: Optional[set] = None,
     train_latents:   Optional[np.ndarray] = None,
+    offset_fn:       Optional[Callable[[Dict], Dict[str, Optional[np.ndarray]]]] = None,
 ) -> Tuple[RadiogenomicsDataset, Optional[RadiogenomicsDataset], RadiogenomicsDataset, Dict]:
     """
     Fit preprocessing on the train indices and build (train_ds, val_ds, test_ds, meta).
     ``val_ds`` is None when ``idx_val`` is empty. ``train_latents`` (rows in
-    ``idx_train`` order) are attached to the train dataset only.
+    ``idx_train`` order) are attached to the train dataset only. ``offset_fn(p)``
+    receives the preprocessed split dict and returns {"train"|"val"|"test": (N, G)
+    offsets or None} for the clinical-residual model.
     """
     logger.info(f"Split: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
     p = preprocess_split(data, idx_train, idx_val, idx_test, radiomic_scaler,
                          rnaseq_scaler, n_hvg, cancer_gene_list_path, min_detected_frac,
                          candidate_genes)
     sample_ids = data["sample_ids"]
+    offsets = offset_fn(p) if offset_fn is not None else {}
 
     def make_ds(split, idx, transform=None, latents=None):
         if p[f"ct_{split}"] is None:
@@ -467,6 +477,7 @@ def build_split_datasets(
             p[f"ct_{split}"], p[f"rna_{split}"], [sample_ids[i] for i in idx],
             p["gene_names"], data["radiomic_names"],
             patch_map=patch_map, transform=transform, latent_targets=latents,
+            offsets=offsets.get(split),
         )
 
     meta = {

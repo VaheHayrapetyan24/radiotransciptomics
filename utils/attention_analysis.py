@@ -89,7 +89,10 @@ def extract_attention_maps(
             pass
 
         all_attn.append(attn)
-        all_preds.append(out["predictions"].cpu().numpy())
+        preds = out["predictions"].cpu()
+        if "offset" in batch:  # clinical-residual model
+            preds = preds + batch["offset"]
+        all_preds.append(preds.numpy())
         all_targets.append(rna.numpy())
         all_ids.extend(ids)
 

@@ -58,7 +58,11 @@ def run_epoch(
                 lat_t = lat_t.to(device, non_blocking=True)
 
             out = model(ct_features=ct, ct_patch=patch)
-            loss_dict = criterion(out["predictions"], rna, out.get("latents"), lat_t)
+            preds = out["predictions"]
+            offset = batch.get("offset")
+            if offset is not None:          # clinical-residual model: network predicts the residual
+                preds = preds + offset.to(device, non_blocking=True)
+            loss_dict = criterion(preds, rna, out.get("latents"), lat_t)
 
             if train:
                 optimizer.zero_grad(set_to_none=True)
@@ -74,7 +78,7 @@ def run_epoch(
             for k in sums:
                 sums[k] += loss_dict[k].item() * bs
 
-            all_preds.append(out["predictions"].detach().float().cpu().numpy())
+            all_preds.append(preds.detach().float().cpu().numpy())
             all_targets.append(rna.cpu().numpy())
 
             if progress is not None:
