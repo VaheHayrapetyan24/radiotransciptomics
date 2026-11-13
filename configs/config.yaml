@@ -33,6 +33,11 @@ data:
 
 # ── Tokenizer ─────────────────────────────────────────────────────────────────
 tokenizer:
+  # Per-group projection into d_model:
+  #   mlp    : Linear → GELU → Dropout → Linear → LayerNorm
+  #   linear : Linear → LayerNorm (far fewer parameters)
+  projection: "mlp"
+
   # Radiomic features are grouped into semantic token groups.
   # Each group becomes one "position" in the encoder input sequence.
   feature_groups:
@@ -289,14 +294,31 @@ model:
   pos_encoding: "learned" # "learned" | "sinusoidal" | "none"
   # The CT image encoder is used when imaging.enabled is true; patch size = imaging.patch_size.
   #
-  # Small preset worth comparing against (≈100 training patients):
-  #   d_model: 128, nhead: 4, num_encoder_layers: 1, num_decoder_layers: 1, dim_feedforward: 256
+  # Output head (see FEATURES.md, "Architecture switches"):
+  #   decoder : one query per gene → Transformer decoder → MLP (optionally TCGA-pretrained)
+  #   lowrank : pooled encoder output → Linear → residual.pca_components scores on the fixed
+  #             gene axes of residual.axes (used even when residual.enabled is false).
+  #             No decoder: gene_pretraining.checkpoint then only defines the gene vocabulary.
+  head: "decoder"
+  # Decoder head in residual mode: multiply the output by a per-gene gate that starts at 0,
+  # so offset + network starts exactly at the clinical offset. (The low-rank head starts at 0
+  # in residual mode without it.) Its learning rate is training.gate_learning_rate.
+  residual_gate: false
+  #
+  # Small preset for ≈100 training patients, meant for head: lowrank (the pretrained decoder
+  # fixes d_model/nhead/dim_feedforward when head: decoder):
+  #   model.d_model: 64, model.nhead: 4, model.dim_feedforward: 128, tokenizer.projection: linear,
+  #   training.weight_decay: 1.0e-2, training.batch_size: 32, training.drop_last: false
 
 # ── Training ──────────────────────────────────────────────────────────────────
 training:
   epochs: 150
-  batch_size: 16 # train loader drops the last incomplete batch (per-gene Pearson loss)
+  batch_size: 16
+  # true: the train loader drops the last incomplete batch (the per-gene Pearson loss is
+  # computed across the batch). false: that batch is kept when it holds at least half a batch.
+  drop_last: true
   learning_rate: 5.0e-5
+  gate_learning_rate: 5.0e-3 # LR of the residual gate (model.residual_gate); it starts at 0
   freeze_image_encoder: true # keep the pretrained CT encoder fixed (no grads, BN stats frozen)
   image_encoder_learning_rate: 5.0e-5 # used only when freeze_image_encoder: false
   weight_decay: 1.0e-4
@@ -357,12 +379,30 @@ residual:
   inner_folds: 5
   tcga_path: "data/tcga_lung/tcga_lung_fpkm.npz"
   n_bootstrap: 2000 # paired patient bootstrap: (offset + network) vs offset alone
+  network_inputs: "all" # all | imaging — "imaging" disables the clinical_* token groups for the network
+  # Alignment loss weight in residual mode; replaces gene_pretraining.alignment_weight there.
+  # Its targets are latents of the FULL expression, which the offset already partly explains,
+  # so it is off by default. Set 1.0 to reproduce the residual runs made before this option.
+  alignment_weight: 0.0
 
 # ── CT Imaging (optional, requires DICOM data) ───────────────────────────────
 imaging:
   enabled: true # CT patches are pre-extracted and ready
 
+  # How the CT enters the model:
+  #   cnn   : the 64³ CT + mask patch → CTImageEncoder (pretrained_encoder) → one image token
+  #   fmcib : frozen FMCIB foundation-model features (preprocessing/precompute_fmcib.py),
+  #           reduced to fmcib_pca principal components per fold → one "ct_fmcib" token
+  encoder: "cnn"
+  fmcib_features: "data/fmcib_features.csv" # patients × 4096, written by precompute_fmcib.py
+  fmcib_crop_dir: "data/fmcib_crops" # 50³ crops at 1 mm, written by precompute_fmcib.py
+  fmcib_pca: 16 # components kept (z-score + PCA fitted on each fold's train patients)
+
   augment_ct_patches: false # random flips + 90° rotations of training patches
+  # Control: give every patient another patient's CT patch (or FMCIB features) AND
+  # non-clinical feature columns (one random derangement). Clinical columns + expression
+  # stay paired.
+  shuffle_control: false
 
   # Root folder of the TCIA DICOM download
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"

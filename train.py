@@ -55,7 +55,7 @@ from statsmodels.stats.multitest import multipletests
 
 from models.cnn import build_cnn_model
 from models.gene_decoder import compute_latent_targets
-from models.radiogenomics_transformer import build_transformer_model
+from models.radiogenomics_transformer import build_transformer_model, uses_cnn_image_token
 from postprocess import postprocess
 from save_model_metrics import save_model_metrics
 from utils.attention_analysis import run_attention_analysis
@@ -67,6 +67,7 @@ from utils.data_utils import (
     make_single_split,
     random_flip_rot90,
 )
+from utils.fmcib import FMCIB_GROUP, add_fmcib_components, fmcib_names, load_fmcib_features
 from utils.losses import RadiogenomicsLoss
 from utils.lowrank import TCGAAxes, clinical_offsets, feature_idx, pca_axes
 from utils.metrics import permutation_pvalues, print_and_save_metrics_summary
@@ -135,12 +136,27 @@ def validate_config(cfg: dict):
     m = cfg["model"]
     if m["d_model"] % m["nhead"]:
         raise ValueError("model.d_model must be divisible by model.nhead")
+    head = m.get("head", "decoder")
+    if head not in ("decoder", "lowrank"):
+        raise ValueError(f"model.head must be 'decoder' or 'lowrank', got '{head}'")
+    if cfg["tokenizer"].get("projection", "mlp") not in ("mlp", "linear"):
+        raise ValueError("tokenizer.projection must be 'mlp' or 'linear'")
 
     model_type = cfg["project"].get("model", "transformer")
     if model_type not in ("transformer", "cnn"):
         raise ValueError(f"project.model must be 'transformer' or 'cnn', got '{model_type}'")
-    if model_type == "cnn" and not cfg.get("imaging", {}).get("enabled", False):
-        raise ValueError("project.model=cnn requires imaging.enabled=true")
+    icfg = cfg.get("imaging", {}) or {}
+    if model_type == "cnn" and not uses_cnn_image_token(cfg):
+        raise ValueError("project.model=cnn requires imaging.enabled=true and imaging.encoder=cnn")
+    if model_type == "cnn" and head == "lowrank":
+        raise ValueError("model.head=lowrank requires project.model=transformer")
+    if icfg.get("encoder", "cnn") not in ("cnn", "fmcib"):
+        raise ValueError("imaging.encoder must be 'cnn' or 'fmcib'")
+    if icfg.get("enabled", False) and icfg.get("encoder", "cnn") == "fmcib":
+        if not Path(icfg.get("fmcib_features", "")).exists():
+            raise FileNotFoundError(f"imaging.fmcib_features not found: "
+                                    f"{icfg.get('fmcib_features')} "
+                                    "(run preprocessing/precompute_fmcib.py first)")
 
     if int(cfg["training"].get("kfold", 1) or 1) < 1:
         raise ValueError("training.kfold must be >= 1")
@@ -154,7 +170,11 @@ def validate_config(cfg: dict):
                                     "(run pretrain_gene_decoder.py first)")
 
     rcfg = cfg.get("residual") or {}
-    if rcfg.get("enabled", False):
+    if rcfg.get("enabled", False) and rcfg.get("network_inputs", "all") not in ("all", "imaging"):
+        raise ValueError("residual.network_inputs must be 'all' or 'imaging'")
+    # the gene axes (residual.axes / pca_components / tcga_path) are used by the
+    # clinical offset and by the low-rank head
+    if rcfg.get("enabled", False) or head == "lowrank":
         if rcfg.get("axes", "tcga") not in ("tcga", "gse"):
             raise ValueError("residual.axes must be 'tcga' or 'gse'")
         if rcfg.get("axes", "tcga") == "tcga" and not Path(rcfg.get("tcga_path", "")).exists():
@@ -162,18 +182,34 @@ def validate_config(cfg: dict):
                                     "(run preprocessing/prepare_tcga_rnaseq.py first)")
 
 
-def shuffle_patch_map(patch_map, seed=0):
-    """
-    Assign each patient another patient's CT patch (random derangement) — a
-    control experiment for how much the imaging actually contributes.
-    """
+def derangement(n: int, seed: int = 0) -> list[int]:
+    """Random permutation with no fixed point."""
     rng = random.Random(seed)
-    keys = sorted(patch_map)
-    vals = [patch_map[k] for k in keys]
-    perm = list(range(len(keys)))
+    perm = list(range(n))
     while any(i == p for i, p in enumerate(perm)):
         rng.shuffle(perm)
-    return {k: vals[perm[i]] for i, k in enumerate(keys)}
+    return perm
+
+
+def shuffle_imaging(data: dict, patch_map: dict | None, imaging_cols: np.ndarray, seed: int = 0):
+    """
+    Imaging-shuffle control (``imaging.shuffle_control``): every patient gets
+    another patient's imaging (random derangement, the same for the CT patch, the
+    FMCIB features and every non-clinical feature column). Clinical columns and
+    expression stay paired, so whatever the model still gains is the noise floor
+    for "CT adds information". Modifies ``data["ct_arr"]`` and ``data["fmcib"]``
+    in place; returns the new patch map.
+    """
+    ids = data["sample_ids"]
+    perm = derangement(len(ids), seed)
+    data["ct_arr"][:, imaging_cols] = data["ct_arr"][perm][:, imaging_cols]
+    if data.get("fmcib") is not None:
+        data["fmcib"] = data["fmcib"][perm]
+    if patch_map is not None:
+        patch_map = {ids[i]: patch_map[ids[p]] for i, p in enumerate(perm)}
+    logger.warning(f"IMAGING SHUFFLE CONTROL: CT patch / FMCIB features + {len(imaging_cols)} "
+                   f"imaging feature columns deranged across {len(ids)} patients")
+    return patch_map
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -232,6 +268,7 @@ def run_fold(
         batch_size=cfg["training"]["batch_size"],
         num_workers=cfg["training"].get("num_workers", 4),
         seed=seed,
+        drop_last=cfg["training"].get("drop_last", True),
     )
 
     # ── Model ─────────────────────────────────────────────────────────────────
@@ -240,11 +277,15 @@ def run_fold(
         model = build_transformer_model(cfg, meta["radiomic_names"], meta["n_genes"])
     else:
         model = build_cnn_model(cfg, meta["n_genes"])
+    lowrank_head = getattr(model, "head", "decoder") == "lowrank"
     if model_type == "transformer":
         info = model.load_pretrained(gene_names=meta["gene_names"])
         if info:
             logger.info(f"Pretrained gene decoder loaded: {info['n_pretrained_queries']} / "
                         f"{info['n_genes']} gene queries initialised from TCGA")
+        if lowrank_head:
+            model.set_lowrank_axes(meta["lowrank_axes"], meta["lowrank_score_scale"])
+            logger.info(f"Low-rank head: {model.axes.shape[0]} fixed gene axes")
     else:
         model.load_pretrained()
     logger.info(f"Model: {model_type} | trainable params: {model.count_parameters():,}")
@@ -321,7 +362,9 @@ def run_fold(
 
     # ── Attention analysis ────────────────────────────────────────────────────
     acfg = cfg.get("attention", {}) or {}
-    if acfg.get("save_maps", True) and hasattr(model, "tokenizer"):
+    if acfg.get("save_maps", True) and lowrank_head:
+        logger.info("Attention analysis skipped: the low-rank head has no gene→token attention")
+    elif acfg.get("save_maps", True) and hasattr(model, "tokenizer"):
         logger.info("Running attention interpretability analysis...")
         token_names = [g["name"] for g in model.tokenizer.get_group_info()]
         if model.use_image_encoder:
@@ -458,18 +501,24 @@ def residual_gain(fold_results: list[dict], output_dir: Path, cfg: dict, seed: i
     P, O, T, fold_of = np.vstack(P), np.vstack(O), np.vstack(T), np.asarray(fold_of)
 
     r_full, r_off = _pooled_gene_r(P, T, fold_of), _pooled_gene_r(O, T, fold_of)
+    # does the network's own contribution track what the offset misses?
+    r_res = _pooled_gene_r(P - O, T - O, fold_of)
     n_boot = int((cfg.get("residual") or {}).get("n_bootstrap", 2000))
     rng = np.random.default_rng(seed)
     by_fold = [np.flatnonzero(fold_of == k) for k in np.unique(fold_of)]
-    diffs = np.empty(n_boot)
+    diffs, res_b = np.empty(n_boot), np.empty(n_boot)
     for b in range(n_boot):
         idx = np.concatenate([rng.choice(ix, size=len(ix)) for ix in by_fold])
         diffs[b] = (_pooled_gene_r(P[idx], T[idx], fold_of[idx]).mean()
                     - _pooled_gene_r(O[idx], T[idx], fold_of[idx]).mean())
+        res_b[b] = _pooled_gene_r(P[idx] - O[idx], T[idx] - O[idx], fold_of[idx]).mean()
     lo, hi = np.percentile(diffs, [2.5, 97.5])
+    rlo, rhi = np.percentile(res_b, [2.5, 97.5])
     res = {"n_genes": len(genes), "r_offset": float(r_off.mean()), "r_full": float(r_full.mean()),
            "gain": float(r_full.mean() - r_off.mean()), "ci_low": float(lo), "ci_high": float(hi),
-           "frac_genes_improved": float((r_full > r_off).mean())}
+           "frac_genes_improved": float((r_full > r_off).mean()),
+           "r_residual": float(r_res.mean()), "r_residual_ci": [float(rlo), float(rhi)],
+           "frac_genes_residual_pos": float((r_res > 0).mean())}
     text = "\n".join([
         "─" * 60,
         f"  Clinical-residual model: offset + network vs offset alone",
@@ -480,35 +529,52 @@ def residual_gain(fold_results: list[dict], output_dir: Path, cfg: dict, seed: i
         f"    gain                               : {res['gain']:+.4f} "
         f"(95% CI {lo:+.4f} to {hi:+.4f}, {n_boot} paired patient bootstraps)",
         f"    genes improved                     : {res['frac_genes_improved']:.1%}",
+        f"    r(network output, target − offset) : {res['r_residual']:+.4f} "
+        f"(95% CI {rlo:+.4f} to {rhi:+.4f}; > 0 for {res['frac_genes_residual_pos']:.1%} of genes)",
+        "    compare with an imaging.shuffle_control run: its value is the null, not 0",
         "─" * 60])
     logger.info("\n" + text)
     (output_dir / "residual_gain.txt").write_text(text + "\n")
     pd.DataFrame({"gene": genes, "r_offset": r_off, "r_full": r_full,
-                  "gain": r_full - r_off}).sort_values("gain", ascending=False).to_csv(
+                  "gain": r_full - r_off, "r_residual": r_res}).sort_values("gain", ascending=False).to_csv(
         output_dir / "residual_gain_per_gene.csv", index=False, float_format="%.6f")
     return res
 
 
 def make_offset_fn(cfg: dict, data: dict, tcga: TCGAAxes | None, seed: int):
-    """Per-fold offsets for the clinical-residual model (see utils/lowrank.clinical_offsets)."""
-    rcfg = cfg["residual"]
-    fidx = feature_idx(cfg, data["radiomic_names"], rcfg.get("feature_set", "clinical"))
+    """
+    Per-fold quantities that need the fold's gene list (called by build_split_datasets):
+      - the fixed gene axes (TCGA or the fold's GSE train patients), always
+      - with residual.enabled, the clinical offsets (utils/lowrank.clinical_offsets)
+      - the train-set std of the target's scores on the axes (target − offset in
+        residual mode), which scales the low-rank head's output
+    """
+    rcfg = cfg.get("residual") or {}
+    residual = rcfg.get("enabled", False)
+    fidx = (feature_idx(cfg, data["radiomic_names"], rcfg.get("feature_set", "clinical"))
+            if residual else None)
     k = int(rcfg.get("pca_components", 20))
 
     def fn(p: dict) -> dict:
         if tcga is not None:
-            W, ev = tcga.axes(p["gene_names"], k)
+            W, _ = tcga.axes(p["gene_names"], k)
         else:
             W = pca_axes(p["rna_train"], k)
-        sel = lambda X: None if X is None else X[:, fidx]
-        off_tr, (off_val, off_te) = clinical_offsets(
-            sel(p["ct_train"]), p["rna_train"], [sel(p["ct_val"]), sel(p["ct_test"])],
-            W, inner_folds=int(rcfg.get("inner_folds", 5)), seed=seed)
-        r_tr = _pooled_gene_r(off_tr, p["rna_train"], np.zeros(len(off_tr), dtype=int)).mean()
-        logger.info(f"Residual offset: {len(fidx)} '{rcfg.get('feature_set', 'clinical')}' features, "
-                    f"{len(W)} {rcfg.get('axes', 'tcga')} axes | cross-fitted train mean gene r "
-                    f"{r_tr:.3f}")
-        return {"train": off_tr, "val": off_val, "test": off_te}
+        out = {"axes": W}
+        target = p["rna_train"]
+        if residual:
+            sel = lambda X: None if X is None else X[:, fidx]
+            off_tr, (off_val, off_te) = clinical_offsets(
+                sel(p["ct_train"]), p["rna_train"], [sel(p["ct_val"]), sel(p["ct_test"])],
+                W, inner_folds=int(rcfg.get("inner_folds", 5)), seed=seed)
+            r_tr = _pooled_gene_r(off_tr, p["rna_train"], np.zeros(len(off_tr), dtype=int)).mean()
+            logger.info(f"Residual offset: {len(fidx)} '{rcfg.get('feature_set', 'clinical')}' "
+                        f"features, {len(W)} {rcfg.get('axes', 'tcga')} axes | cross-fitted train "
+                        f"mean gene r {r_tr:.3f}")
+            out.update(train=off_tr, val=off_val, test=off_te)
+            target = target - off_tr
+        out["score_scale"] = (target @ W.T).std(axis=0, ddof=1)
+        return out
 
     return fn
 
@@ -583,34 +649,60 @@ def main():
     shutil.copy2(args.config, output_dir / Path(args.config).name)
     logger.info(f"Run directory: {output_dir}")
 
-    # ── CT patch map ──────────────────────────────────────────────────────────
+    # ── CT input: patches for the CNN encoder, or precomputed FMCIB features ──
     patch_map = None
-    if icfg.get("enabled", False):
+    use_fmcib = icfg.get("enabled", False) and icfg.get("encoder", "cnn") == "fmcib"
+    if use_fmcib:
+        data["fmcib"] = load_fmcib_features(icfg["fmcib_features"], data["sample_ids"])
+        logger.info(f"FMCIB features: {data['fmcib'].shape[1]} per patient from "
+                    f"{icfg['fmcib_features']} → {int(icfg.get('fmcib_pca', 16))} principal "
+                    f"components per fold (fitted on train)")
+    elif icfg.get("enabled", False):
         patch_dir = Path(icfg.get("patch_cache_dir", "data/ct_patches"))
         patch_map = {f.stem: str(f) for f in sorted(patch_dir.glob("R01-*.npy"))}
         if not patch_map:
             raise FileNotFoundError(f"imaging.enabled=true but no patches in {patch_dir}. "
                                     "Run preprocessing/precompute_patches.py first.")
-        # patch_map = shuffle_patch_map(patch_map)  # imaging-contribution control
         logger.info(f"CT patch map: {len(patch_map)} patches from {patch_dir}")
     train_transform = random_flip_rot90 if icfg.get("augment_ct_patches", False) else None
 
     # ── Pretrained gene decoder (TCGA) ────────────────────────────────────────
     gcfg = cfg.get("gene_pretraining") or {}
+    rcfg = cfg.get("residual") or {}
     gene_ckpt = gcfg.get("checkpoint")
+    lowrank_head = cfg["model"].get("head", "decoder") == "lowrank"
     candidate_genes = None
     if gene_ckpt:
+        # Alignment loss: its targets are RNA-encoder latents of the FULL expression.
+        # In residual mode the network should only add what the offset misses, so
+        # the loss is off unless residual.alignment_weight turns it back on. The
+        # low-rank head has no decoder latents to align.
+        if lowrank_head:
+            align_w = 0.0
+        elif rcfg.get("enabled", False):
+            align_w = float(rcfg.get("alignment_weight", 0.0))
+            if align_w == 0 and gcfg.get("alignment_weight", 0.0) > 0:
+                logger.warning("Residual mode: the alignment loss is OFF "
+                               f"(gene_pretraining.alignment_weight={gcfg['alignment_weight']} "
+                               "is ignored; set residual.alignment_weight to use it)")
+        else:
+            align_w = float(gcfg.get("alignment_weight", 0.0))
+        gcfg["alignment_weight"] = align_w   # read by the Trainer
+
         vocab = torch.load(gene_ckpt, map_location="cpu", weights_only=False)["vocab"]
         logger.info(f"Gene pretraining: {gene_ckpt} | vocabulary {len(vocab)} genes | "
-                    f"alignment_weight={gcfg.get('alignment_weight', 0.0)} | "
-                    f"freeze_decoder={gcfg.get('freeze_decoder', False)}")
+                    + ("decoder not used (low-rank head)" if lowrank_head else
+                       f"alignment_weight={align_w} | "
+                       f"freeze_decoder={gcfg.get('freeze_decoder', False)}"))
         if gcfg.get("restrict_hvg_to_vocab", True):
             candidate_genes = set(vocab)
 
-    # ── Clinical-residual offsets ─────────────────────────────────────────────
-    rcfg = cfg.get("residual") or {}
+    # ── Gene axes and clinical-residual offsets ───────────────────────────────
     offset_fn = None
-    if rcfg.get("enabled", False):
+    # clinical columns, read before any group is disabled below
+    clinical_cols = (feature_idx(cfg, data["radiomic_names"], "clinical")
+                     if rcfg.get("enabled", False) or icfg.get("shuffle_control", False) else None)
+    if rcfg.get("enabled", False) or lowrank_head:
         tcga = (TCGAAxes(rcfg.get("tcga_path", "data/tcga_lung/tcga_lung_fpkm.npz"),
                          dcfg.get("rnaseq_log_base", 10))
                 if rcfg.get("axes", "tcga") == "tcga" else None)
@@ -618,8 +710,26 @@ def main():
             candidate_genes = (set(tcga.genes) if candidate_genes is None
                                else candidate_genes & set(tcga.genes))
         offset_fn = make_offset_fn(cfg, data, tcga, seed)
+    if rcfg.get("enabled", False):
+        if rcfg.get("network_inputs", "all") == "imaging":
+            # the offset already uses the clinical columns; the network sees imaging only
+            for g in cfg["tokenizer"]["feature_groups"]:
+                if g["name"].startswith("clinical_"):
+                    g["enabled"] = False
+            logger.info("Residual network inputs: imaging only (clinical_* token groups disabled)")
         logger.info(f"Clinical-residual model ON: offset from '{rcfg.get('feature_set', 'clinical')}' "
                     f"features, network predicts the residual")
+
+    if icfg.get("shuffle_control", False):
+        imaging_cols = np.setdiff1d(np.arange(len(data["radiomic_names"])), clinical_cols)
+        patch_map = shuffle_imaging(data, patch_map, imaging_cols, seed)
+
+    if use_fmcib:
+        # The FMCIB components become one more token group ("ct_fmcib"). Added last,
+        # so the feature sets above (clinical / imaging columns) are not affected.
+        n_fmcib = int(icfg.get("fmcib_pca", 16))
+        cfg["tokenizer"]["feature_groups"].append(
+            {"name": FMCIB_GROUP, "enabled": True, "keywords": fmcib_names(n_fmcib)})
 
     # ── Folds ─────────────────────────────────────────────────────────────────
     fold_results = []
@@ -637,8 +747,11 @@ def main():
             logger.info(f"Alignment targets: RNA-encoder latents {train_latents.shape[1:]} for "
                         f"{len(idx_train)} train patients ({n_present}/{n_vocab} vocab genes present)")
 
+        # PCA of the FMCIB features is fitted on this fold's train patients
+        fold_data = add_fmcib_components(data, idx_train, n_fmcib) if use_fmcib else data
+
         train_ds, val_ds, test_ds, meta = build_split_datasets(
-            data, idx_train, idx_val, idx_test,
+            fold_data, idx_train, idx_val, idx_test,
             radiomic_scaler=dcfg.get("radiomic_scaler", "robust"),
             rnaseq_scaler=dcfg.get("rnaseq_scaler", "standard"),
             n_hvg=dcfg.get("n_hvg", 2000),
@@ -656,7 +769,7 @@ def main():
 
     if n_folds > 1:
         aggregate_folds(fold_results, output_dir, cfg, seed)
-        if offset_fn is not None:
+        if rcfg.get("enabled", False):
             residual_gain(fold_results, output_dir, cfg, seed)
     logger.info("Done.")
 

@@ -58,17 +58,27 @@ class SinusoidalPositionalEncoding(nn.Module):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class GroupProjection(nn.Module):
-    """Projects a variable-length group of raw features into d_model dims."""
+    """Projects a variable-length group of raw features into d_model dims.
 
-    def __init__(self, in_features: int, d_model: int, dropout: float = 0.1):
+    kind = "mlp"    : Linear → GELU → Dropout → Linear → LayerNorm
+    kind = "linear" : Linear → LayerNorm (far fewer parameters; for ~100 training patients)
+    """
+
+    def __init__(self, in_features: int, d_model: int, dropout: float = 0.1,
+                 kind: str = "mlp"):
         super().__init__()
-        self.proj = nn.Sequential(
-            nn.Linear(in_features, d_model),
-            nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(d_model, d_model),
-            nn.LayerNorm(d_model),
-        )
+        if kind == "mlp":
+            self.proj = nn.Sequential(
+                nn.Linear(in_features, d_model),
+                nn.GELU(),
+                nn.Dropout(dropout),
+                nn.Linear(d_model, d_model),
+                nn.LayerNorm(d_model),
+            )
+        elif kind == "linear":
+            self.proj = nn.Sequential(nn.Linear(in_features, d_model), nn.LayerNorm(d_model))
+        else:
+            raise ValueError(f"tokenizer.projection must be 'mlp' or 'linear', got '{kind}'")
         for m in self.proj:
             if isinstance(m, nn.Linear):
                 nn.init.xavier_uniform_(m.weight)
@@ -97,6 +107,7 @@ class RadiomicTokenizer(nn.Module):
     pos_encoding   : str — 'learned', 'sinusoidal' or 'none' (each group already has
                      its own projection, so position information is optional)
     dropout        : float
+    projection     : str — 'mlp' or 'linear' (see GroupProjection)
     """
 
     def __init__(
@@ -106,6 +117,7 @@ class RadiomicTokenizer(nn.Module):
         d_model: int = 256,
         pos_encoding: str = "learned",
         dropout: float = 0.1,
+        projection: str = "mlp",
     ):
         super().__init__()
         self.d_model = d_model
@@ -121,7 +133,7 @@ class RadiomicTokenizer(nn.Module):
 
         # ── One projection module per group ───────────────────────────────────
         self.projections = nn.ModuleList([
-            GroupProjection(len(indices), d_model, dropout)
+            GroupProjection(len(indices), d_model, dropout, kind=projection)
             for indices in self.group_indices
         ])
 

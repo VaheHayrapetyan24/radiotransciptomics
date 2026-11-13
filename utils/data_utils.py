@@ -460,8 +460,11 @@ def build_split_datasets(
     Fit preprocessing on the train indices and build (train_ds, val_ds, test_ds, meta).
     ``val_ds`` is None when ``idx_val`` is empty. ``train_latents`` (rows in
     ``idx_train`` order) are attached to the train dataset only. ``offset_fn(p)``
-    receives the preprocessed split dict and returns {"train"|"val"|"test": (N, G)
-    offsets or None} for the clinical-residual model.
+    receives the preprocessed split dict and returns a dict with any of:
+      "train" | "val" | "test" : (N, G) offsets or None (clinical-residual model)
+      "axes", "score_scale"    : (k, G) gene axes and (k,) score std for the low-rank
+                                 head; passed on as meta["lowrank_axes"] and
+                                 meta["lowrank_score_scale"]
     """
     logger.info(f"Split: train={len(idx_train)}, val={len(idx_val)}, test={len(idx_test)}")
     p = preprocess_split(data, idx_train, idx_val, idx_test, radiomic_scaler,
@@ -489,6 +492,8 @@ def build_split_datasets(
         "n_radiomic":      len(data["radiomic_names"]),
         "n_genes":         len(p["gene_names"]),
         "sample_ids":      sample_ids,
+        "lowrank_axes":        offsets.get("axes"),
+        "lowrank_score_scale": offsets.get("score_scale"),
     }
     return (make_ds("train", idx_train, train_transform, train_latents), make_ds("val", idx_val),
             make_ds("test", idx_test), meta)
@@ -511,15 +516,20 @@ def build_dataloaders(
     batch_size:  int = 16,
     num_workers: int = 0,
     seed:        int = 42,
+    drop_last:   bool = True,
 ) -> Tuple[DataLoader, Optional[DataLoader], DataLoader]:
-    """Train loader shuffles and drops the last incomplete batch (the per-gene
-    Pearson loss is computed across the batch). ``val_loader`` is None if ``val_ds`` is."""
+    """Train loader shuffles. ``drop_last=True`` drops its last incomplete batch (the
+    per-gene Pearson loss is computed across the batch). ``drop_last=False`` keeps
+    that batch when it holds at least half a batch, so fewer patients are left out
+    of each epoch; a smaller remainder is still dropped.
+    ``val_loader`` is None if ``val_ds`` is."""
 
     def make(ds, train: bool, offset: int):
         if ds is None:
             return None
+        drop = train and (drop_last or 0 < len(ds) % batch_size < max(2, batch_size // 2))
         return DataLoader(
-            ds, batch_size=batch_size, shuffle=train, drop_last=train,
+            ds, batch_size=batch_size, shuffle=train, drop_last=drop,
             num_workers=num_workers, pin_memory=torch.cuda.is_available(),
             worker_init_fn=seed_worker,
             generator=torch.Generator().manual_seed(seed + offset),

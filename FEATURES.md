@@ -216,6 +216,235 @@ Setup: all tokens + CT patch, 2,000 HVGs (1,765 pooled genes), 150 epochs, froze
 - The largest gains are extracellular-matrix / stromal genes (FBN1, COL15A1, DPT, COL6A1, EMILIN1). That is biologically plausible for CT, but it is **a hypothesis, not a finding**: it is the top of 1,765 noisy differences.
 - What this shows: residual learning removes the transformer's clinical deficit (it now matches or slightly exceeds the clinical model instead of trailing it). But **there is still no evidence that CT explains the clinical residual.**
 
+### Imaging-only network and imaging-shuffle control (2026-11-12)
+
+Two new options:
+
+- `residual.network_inputs: imaging` disables the `clinical_*` token groups for the network. The clinical columns are then used **only** by the offset.
+- `imaging.shuffle_control: true` gives every patient another patient's CT patch **and** non-clinical feature columns (one random derangement over 149 columns). Clinical columns and expression stay paired. Shuffling the patch alone would not be enough, because the semantic and radiomic tokens come from the same scan.
+
+**Two metrics, both pooled out-of-fold and within-fold centred:**
+
+- **total r:** mean per-gene r of offset + network vs expression.
+- **residual r:** mean per-gene r between the network's own output and what the offset misses (target − offset). Since `residual_gain` now reports this, it appears in `residual_gain.txt` and `residual_gain_per_gene.csv`.
+
+| Run | Network inputs | Total r | Gain over offset | Residual r (95% CI) | Genes with residual r > 0 | Significant |
+|---|---|---|---|---|---|---|
+| `run_1794489791` | all tokens + CT | 0.228 | +0.011 (−0.030 to +0.054) | +0.103 (+0.054 to +0.149) | 79% | 331 |
+| `run_1794491036` | imaging tokens + CT only | **0.233** | +0.015 (−0.022 to +0.055) | **+0.107 (+0.063 to +0.149)** | 80% | **358** |
+| `run_1794491948` | imaging, **shuffled** | 0.104 | −0.113 (−0.155 to −0.073) | −0.077 (−0.123 to −0.033) | 23% | 105 |
+
+Paired bootstrap, real minus shuffled imaging: residual r +0.18 (95% CI +0.12 to +0.25); total r +0.13 (95% CI +0.08 to +0.18).
+
+What this shows:
+
+- **The network's output, from imaging alone, tracks what the clinical model misses.** Residual r is about +0.11, positive for 80% of genes, and the CI excludes 0.
+- With shuffled imaging the same pipeline gives **−0.08**, not 0: a network that memorises the training patients is anti-correlated out of fold. So the right null is the shuffled run, and real CT beats it by a wide margin.
+- **Real CT carries expression information beyond the linear clinical model.** This is the first positive evidence for it.
+- The total-r gain is still small and not significant. The network's output is noisy, so adding it at full weight mostly cancels its useful part.
+- Caveats:
+  - "Beyond the *linear* clinical model" is not the same as "beyond the clinical information". Imaging features such as tumour size and shape partly encode stage nonlinearly.
+  - Per-gene significance of the residual r is untested.
+  - Each condition was run once (one seed).
+- Possible next steps:
+  - A learned per-gene weight (gate) on the network output, initialised at 0, so noisy genes stay at the clinical prediction.
+  - A per-gene permutation test of the residual r against the shuffled null.
+  - Repeat with 2–3 seeds and shuffle derangements.
+
+## Architecture switches (2026-11-12)
+
+**Status:** implemented, and the ablation ladder has been run (results under "Ablation results" below). Best configuration: low-rank head + small preset + FMCIB token, gain +0.017 over the clinical offset (95% CI +0.002 to +0.034), one seed.
+
+**Why:** about 93 training patients per fold against roughly 2 million trainable parameters, while the best model so far is a ridge regression onto 20 fixed gene axes. The switches move the network toward that prior and fix two wiring problems of the residual mode. Every default keeps the previous behaviour, with one exception (the alignment loss in residual mode, below).
+
+| Switch | Default | What it does |
+|---|---|---|
+| `residual.alignment_weight` | `0.0` | Alignment loss weight **in residual mode**. It replaces `gene_pretraining.alignment_weight` there. |
+| `model.residual_gate` | `false` | Decoder head, residual mode: the output is multiplied by a per-gene gate that starts at 0. |
+| `training.gate_learning_rate` | `5e-3` | Learning rate of that gate. |
+| `model.head` | `decoder` | `lowrank`: the network predicts scores on the fixed gene axes instead of one value per gene. |
+| `tokenizer.projection` | `mlp` | `linear`: each token group is projected with Linear → LayerNorm. |
+| `training.drop_last` | `true` | `false`: keep the last incomplete training batch when it holds at least half a batch. |
+| `imaging.encoder` | `cnn` | `fmcib`: the CT enters as frozen FMCIB features instead of the 64³ patch. |
+
+### 1. Residual-mode wiring
+
+- **Alignment loss off in residual mode.** Its targets are RNA-encoder latents of the *full* expression. In residual mode the offset already explains the clinical part, so the loss pushed the network to predict it again. `train.py` now uses `residual.alignment_weight` (default 0) when `residual.enabled` is true, and logs a warning that `gene_pretraining.alignment_weight` is ignored.
+  - **This changes the default of residual runs.** The residual runs above (`run_1794489791`, `run_1794491036`, `run_1794491948`) had the alignment loss on; set `residual.alignment_weight: 1.0` to reproduce them.
+- **Residual gate** (`model.residual_gate: true`). prediction = offset + gate ⊙ network, with one gate value per gene, initialised to 0. The model therefore starts exactly at the clinical offset, and a gene only moves away from it when the training loss supports that. This is the zero-initialised residual branch of ReZero [14].
+  - The gate has its own learning rate. At the base rate (5e-5) a single scalar per gene would reach about 0.02 in the 750 steps of a run and the network would stay switched off.
+  - Smoke test: after 2 epochs offset + network is 0.2174 against 0.2173 for the offset alone, so the start point is right.
+
+### 2. Low-rank head (`model.head: lowrank`)
+
+```
+tokens ─► encoder ─► mean over tokens ─► LayerNorm ─► Linear(d, k) ─► scores s ─► (s ⊙ scale) @ W ─► genes
+```
+
+- W (k × G) are the **fixed** gene axes that the clinical offset uses: `residual.axes` (`tcga` | `gse`), `residual.pca_components` (20), `residual.tcga_path`. These keys are read even when `residual.enabled` is false.
+- `scale` is the train-set standard deviation of the target's scores on each axis (of target − offset in residual mode), so the linear layer works with unit-scale outputs.
+- In residual mode the linear layer is zero-initialised: offset + network starts at the offset, as with the gate.
+- It replaces the gene queries (G × d), the decoder and the latent bridge. It is the non-linear counterpart of the `tcga_pca` baseline: same axes, a transformer instead of ridge for the map from tokens to scores [1, 2].
+- `gene_pretraining.checkpoint` is then used only for the gene vocabulary (`restrict_hvg_to_vocab`), so the gene set stays the same as in the decoder runs. No alignment loss.
+- No gene→token attention maps: the attention analysis is skipped for this head.
+
+### 3. Smaller input side
+
+- `tokenizer.projection: linear` replaces the per-group MLP.
+- With the low-rank head, `d_model` is no longer fixed by the pretrained decoder. The pretrained CT encoder keeps its own output width (256); when `d_model` differs, a trainable Linear + LayerNorm adapter maps it to `d_model`.
+- Small preset: `d_model: 64`, `nhead: 4`, `dim_feedforward: 128`, `tokenizer.projection: linear`, `training.weight_decay: 1e-2`, `training.batch_size: 32`, `training.drop_last: false`.
+  - `drop_last: false` matters with batch 32: of the 93–94 train patients, `drop_last: true` would leave 29–30 out of every epoch.
+
+- **Open: learning rate.** One diagnostic run of the small preset (residual mode, imaging-only inputs, 150 epochs, `learning_rate` 5e-5) lowered the train loss only from about 0.88 to 0.80 in every fold. With 3 steps per epoch the network may still be under-trained at this rate. It reached total r 0.228 against 0.217 for the offset (gain +0.011, 95% CI −0.008 to +0.028 from 200 bootstraps; residual r +0.05). It has no shuffled twin, so this says nothing yet about CT.
+  - There is no validation split, so a learning rate chosen by the pooled test r would be selected on the test folds. Fix it in advance, or choose it by inner cross-validation on the train patients.
+
+Trainable parameters (2,000 HVGs, imaging-only network inputs, CT patch):
+
+| Configuration | Trainable parameters |
+|---|---|
+| decoder head (frozen pretrained decoder) + gate | 2,277,328 |
+| low-rank head, `d_model` 256 | 1,238,804 |
+| low-rank head, small preset | 63,508 |
+| low-rank head, small preset, FMCIB token | 48,148 |
+
+### 4. FMCIB features as the CT input (`imaging.encoder: fmcib`)
+
+**What:** FMCIB [13] is a 3D wide-ResNet50 foundation model pretrained on 11,467 CT lesions. It gives one 4096-d vector per tumour. Here it replaces the 64³ patch and the rotation-pretrained `CTImageEncoder`.
+
+**Why:** the rotation pretext task mostly rewards orientation and shape cues, and the 64³ patch is a bounding box resized to a fixed grid, which removes the absolute size of the tumour.
+
+**How:**
+
+- **Crops** (`preprocessing/precompute_fmcib.py`, step 1): a 50 mm cube at 1 mm isotropic spacing around the centroid of the segmentation mask, (z, y, x) order, scaled (HU + 1024) / 3072, air outside the scan. This is FMCIB's own preprocessing; the absolute tumour size is kept.
+  - Done: `data/fmcib_crops/` holds 117 crops, one for every patient in the modelling set. All seeds come from masks (69 3D Slicer, 48 ePAD); `seeds.csv` lists them.
+  - The DICOM folders are packed in `R01-xxx.zip`. The script unpacks one patient's CT series and mask at a time into a temporary folder.
+- **Features** (step 2): the network is rebuilt with `monai` exactly as the FMCIB package builds it, and the published weights are loaded with a check that every parameter is found.
+  - Needs `uv pip install --no-deps "monai==1.4.0"` and `model_weights.torch` (738 MB, <https://zenodo.org/records/10528450>, kept in `pretrained_models/fmcib/`, which is git-ignored).
+  - The FMCIB package itself is not used: installing it would downgrade numpy, pandas, scipy and pydicom in this environment.
+  - Done: `data/fmcib_features.csv`, 117 patients × 4096. All 322 weight tensors were found in the checkpoint. No unit is constant, and 16 components explain about 80% of the variance.
+  - Plausibility check: the first component correlates with log tumour volume (|r| = 0.74) and with the maximum 3D diameter (0.73), so the features do carry the size that the 64³ patch removes.
+- **In the model:** per fold, the features are z-scored and reduced to `imaging.fmcib_pca` (16) principal components, both fitted on the train patients (`utils/fmcib.py`). The components are appended to the feature matrix and form one token group, `ct_fmcib`. No CT patches are loaded.
+- `imaging.shuffle_control` deranges the FMCIB features together with the other imaging columns.
+
+**Caveat:** a tumour larger than 50 mm fills the whole crop (seen for R01-054 and R01-112), so its outline is not visible to FMCIB.
+
+### Run
+
+```bash
+uv run python preprocessing/precompute_fmcib.py --crops-only   # crops only
+uv run python preprocessing/precompute_fmcib.py --download     # crops, weights, features (all done once)
+```
+
+Ablation ladder in residual mode with imaging-only network inputs, each step with its shuffled twin (`config_sweep.py` runs one training per combination):
+
+```bash
+BASE="--set residual.enabled=true --set residual.network_inputs=imaging --set imaging.shuffle_control=false,true"
+SMALL="--set model.d_model=64 --set model.nhead=4 --set model.dim_feedforward=128 --set tokenizer.projection=linear --set training.weight_decay=0.01 --set training.batch_size=32 --set training.drop_last=false"
+
+uv run python config_sweep.py $BASE                                   # step 1a: alignment loss off
+uv run python config_sweep.py $BASE --set model.residual_gate=true    # step 1b: + gate
+uv run python config_sweep.py $BASE --set model.head=lowrank          # step 2
+uv run python config_sweep.py $BASE --set model.head=lowrank $SMALL   # step 3
+uv run python config_sweep.py $BASE --set model.head=lowrank $SMALL --set imaging.encoder=fmcib   # step 4
+```
+
+Read each pair from `residual_gain.txt`: the real run counts only for what it gains over its shuffled twin.
+
+### Ablation results (2026-11-12)
+
+The setup is residual mode with imaging-only network inputs, 150 epochs, learning rate 5e-5, seed 42 and the same folds as `run_1794491036`. Each real run has a shuffled twin (`imaging.shuffle_control: true`). The scores are pooled out-of-fold over 117 patients and 1,765 genes, centred within folds. The offset alone gives mean per-gene r 0.2173. The CIs come from 2,000 paired patient bootstraps, resampled within folds. Configs are in `sweep_configs/ladder/`.
+
+| Step | Run (real / shuffled) | r, offset + net | Gain (95% CI) | Genes improved | Residual r | Shuffled gain | Real − shuffled (95% CI) |
+|---|---|---|---|---|---|---|---|
+| earlier: decoder, alignment on | `run_1794491036` / `run_1794491948` | 0.2327 | +0.015 (−0.022, +0.055) | 52.6% | +0.107 | −0.113 | +0.129 (+0.076, +0.184) |
+| 1a: alignment off | `run_1794503218` / `run_1794504146` | 0.2076 | −0.010 (−0.053, +0.033) | 44.9% | +0.087 | −0.114 | +0.105 (+0.053, +0.155) |
+| 1b: + gate | `run_1794505058` / `run_1794505948` | 0.1790 | −0.038 (−0.080, +0.001) | 27.3% | +0.020 | −0.080 | +0.042 (−0.008, +0.089) |
+| 2: low-rank head | `run_1794506843` / `run_1794507142` | 0.2176 | +0.000 (−0.040, +0.040) | 44.1% | +0.085 | −0.131 | +0.131 (+0.079, +0.177) |
+| 3: + small preset | `run_1794507446` / `run_1794507771` | 0.2278 | +0.011 (−0.007, +0.028) | 57.6% | +0.053 | −0.036 | +0.047 (+0.022, +0.071) |
+| **4: + FMCIB token** | `run_1794508104` / `run_1794508270` | **0.2345** | **+0.017 (+0.002, +0.034)** | **64.5%** | +0.069 | −0.031 | +0.048 (+0.027, +0.069) |
+
+Paired differences between consecutive real runs, with the same bootstrap:
+
+| Comparison | Δ gain (95% CI) |
+|---|---|
+| 1a − earlier (alignment off vs on) | −0.025 (−0.059, +0.008) |
+| 1b − 1a (gate) | −0.029 (−0.062, +0.006) |
+| 2 − 1b (low-rank head) | +0.039 (+0.004, +0.073) |
+| 3 − 2 (small preset) | +0.010 (−0.021, +0.045) |
+| 4 − 3 (FMCIB vs 64³ patch) | +0.007 (−0.002, +0.015) |
+
+Non-residual check: the low-rank head (small preset) on clinical inputs only, with no offset and no imaging (`run_1794508435`), gives pooled r **0.184**. The `tcga_pca` ridge on the same inputs gives 0.217, so the network does not reach the linear model on the same axes.
+
+**Reading:**
+
+- **The shuffled twins are not a null at 0.** Every shuffled run has a clearly negative gain (−0.03 to −0.13): a network fed with random CT adds noise to the offset. How much noise depends on capacity. The large models lose 0.08–0.13, the small preset only 0.03. So "real − shuffled" partly measures how much a model can hurt itself, and it rewards high-capacity models (steps 1a and 2 have the largest real − shuffled values but gain nothing over the offset). The stricter test is the real run's gain against 0. Only step 4 passes it.
+- **Residual-mode fixes did not help.** Turning off the alignment loss lowered the gain (−0.025, CI includes 0), and the gate lowered it further. The gate at 5e-3 moves every gene away from the offset, with only 27% of genes improved. `residual.alignment_weight: 1.0` is no worse, and the gate should stay off.
+- **Low-rank head + small preset is the useful change.** The low-rank head beats the gated decoder (+0.039, CI excludes 0). The small preset cuts the shuffled-twin damage from −0.131 to −0.036 and moves the real gain to +0.011.
+- **FMCIB is the best configuration, but not clearly better than the patch.** It gives a gain of +0.017, a CI that excludes 0 (just), 64.5% of genes improved and residual r +0.069. Against step 3 the difference is +0.007 (CI −0.002 to +0.015). It is also the cheapest model (48k parameters, about 3 minutes per run).
+- **Caveats.** This is one seed. Five steps were tested, so the lower CI bound of step 4 (+0.002) would not survive a multiple-comparison correction. The learning rate was not tuned (see "Open: learning rate"), and the clinical-only check suggests the small network is under-trained. The next steps are to repeat steps 3 and 4 with 2–3 seeds and shuffle derangements, and to choose the learning rate by inner CV.
+
+### Which tokens and axes carry the gain (occlusion, `run_1794508104`)
+
+The low-rank head has no gene→token attention, so `lowrank_attribution.py` occludes instead. For each fold, each token group of the **test** patients is replaced by its train-set mean, and the trained model is re-run without retraining. The change in the 20 standardised scores maps exactly to genes through the fixed axes, (Δs ⊙ scale) @ W. The script also sets one score at a time to 0 to see which axes carry the gain.
+
+Checks: the reproduced predictions match the saved ones to within 6e-7, and the full-model gain matches `residual_gain.txt` (+0.0172). Gains are pooled on the expression scale, like `residual_gain.txt`. The CIs come from 2,000 paired patient bootstraps.
+
+```bash
+uv run python lowrank_attribution.py outputs/run_1794508104   # → outputs/run_1794508104/attribution/
+```
+
+The network sees 11 tokens. These are the semantic CT groups (`nodule_location`, `nodule_morphology`, `associated_findings`, `internal_emphysema`), the six PyRadiomics groups and `ct_fmcib`. The clinical groups are off (`network_inputs: imaging`).
+
+| Token occluded | Gain without it | Gain lost (95% CI) |
+|---|---|---|
+| `associated_findings` | +0.0135 | **+0.0037 (+0.0010, +0.0063)** |
+| `nodule_morphology` | +0.0136 | **+0.0036 (+0.0004, +0.0070)** |
+| `radiomics_ngtdm` | +0.0149 | +0.0023 (−0.0018, +0.0064) |
+| `radiomics_glszm` / `radiomics_glcm` | +0.0160 | +0.0012 (CI includes 0) |
+| `radiomics_glrlm` | +0.0168 | +0.0004 |
+| `ct_fmcib` | +0.0176 | −0.0004 (−0.0035, +0.0026) |
+| `radiomics_shape`, `radiomics_firstorder`, `internal_emphysema`, `nodule_location` | +0.0177 to +0.0190 | −0.0005 to −0.0018 (CIs include 0) |
+
+| Axis set to 0 | Gain lost (95% CI) | Top genes (+ / −), fold 0 |
+|---|---|---|
+| axis 1 | +0.0046 (+0.0004, +0.0091) | + FOXM1, TTK, KIF23, SLC2A1, GAPDH (proliferation, glycolysis) / − NAPSA, SFTA3, SLC34A2, FBP1 (alveolar / LUAD differentiation) |
+| axis 3 | +0.0042 (+0.0007, +0.0078) | + CCNB1, CKS2, UBE2T, CXCL10, CCL4 (cell cycle, interferon / T-cell chemokines) / − FGFR2, DUOX1, PTPN13 |
+| axis 2 | +0.0041 (−0.0057, +0.0144) | + COL3A1, MMP2, POSTN, PRRX1, THBS2 (stroma / ECM) / − EPCAM, CLDN7, ESRP2, ERBB3 (epithelial) |
+| axis 5 | +0.0040 (+0.0012, +0.0067) | + SFN, S100A6, TACSTD2, ANXA1, SLPI (squamous-like epithelium) / − SOX4, VCAN, COL4A1/2 |
+| all other axes | ≤ +0.0009 each | |
+
+The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1–5).
+
+**Reading:**
+
+- **The gain comes mainly from the radiologist's semantic features**, `associated_findings` and `nodule_morphology`. They are the only tokens whose removal costs gain with a CI that excludes 0.
+- **The FMCIB token moves the predictions but does not carry the gain.** Occluding it changes the scores about as much as the texture groups do (mean |Δs| summed over axes: 0.40, against 0.52–0.58 for shape, GLRLM and NGTDM), but it costs no gain (−0.0004, CI −0.0035 to +0.0026). So the step 3 → 4 improvement (+0.007, CI includes 0) cannot be credited to FMCIB information. A smaller, differently trained model is an equally likely explanation.
+- **What CT moves is mostly the stroma axis.** The genes moved most by almost every token are fibroblast / ECM genes (THY1, COL3A1, COL6A2/3, ADAMTS2, HTRA3, ISLR, SPARC), which is axis 2. GLRLM and NGTDM also move interferon genes (ISG15, IFIT3, IFI27, MX1). Moving a gene is not the same as predicting it, though: axis 2 carries a gain with a wide CI that includes 0.
+- **Where the gain is: axes 1, 3 and 5.** These are proliferation versus alveolar differentiation, cell cycle with interferon chemokines, and a squamous-like epithelial programme.
+- **Limits.** Occlusion removes one token at a time, so information shared by several tokens is under-counted. All of this comes from one seed, and the per-token effects are small (0.004 of a 0.017 gain).
+
+### Example configs
+
+`configs/examples/` holds one complete config per model. Each is generated from `configs/config.yaml`, and its header lists the changed keys and the result it reproduces. Set `imaging.shuffle_control: true` in any of them for the shuffled-CT twin.
+
+| File | Model |
+|---|---|
+| `residual_decoder_imaging.yaml` | offset + decoder head, 64³ patch, alignment on (`run_1794491036`) |
+| `residual_lowrank_imaging.yaml` | offset + low-rank head, `d_model` 256, 64³ patch (ablation step 2) |
+| `residual_lowrank_small_patch.yaml` | offset + low-rank head, small preset, 64³ patch (step 3) |
+| `residual_lowrank_small_fmcib.yaml` | offset + low-rank head, small preset, FMCIB token (step 4, best) |
+| `lowrank_small_clinical.yaml` | no offset: low-rank head, small preset, clinical tokens only (r 0.184) |
+
+### Files
+
+- `models/radiogenomics_transformer.py`: low-rank head, residual gate, image adapter
+- `utils/tokenizer.py`: `projection`
+- `utils/trainer.py`: learning-rate group of the gate
+- `utils/data_utils.py`: `drop_last`; the gene axes are passed to the model through `meta`
+- `utils/fmcib.py`: load the features, per-fold PCA
+- `preprocessing/precompute_fmcib.py`: crops and features
+- `train.py`: `make_offset_fn` now also returns the gene axes and the score scale
+
 ### Datasets
 
 - **GSE103584 / NSCLC Radiogenomics** (downstream, 130 patients):
@@ -241,3 +470,5 @@ Setup: all tokens + CT patch, 2,000 HVGs (1,765 pooled genes), 150 epochs, froze
 10. The Cancer Genome Atlas Research Network. Comprehensive molecular profiling of lung adenocarcinoma. *Nature* 511:543–550 (2014). <https://doi.org/10.1038/nature13385>
 11. The Cancer Genome Atlas Research Network. Comprehensive genomic characterization of squamous cell lung cancers. *Nature* 489:519–525 (2012). <https://doi.org/10.1038/nature11404>
 12. Pencina M.J., D'Agostino R.B. Sr, D'Agostino R.B. Jr, Vasan R.S. Evaluating the added predictive ability of a new marker: from area under the ROC curve to reclassification and beyond. *Stat. Med.* 27:157–172 (2008). <https://doi.org/10.1002/sim.2929>
+13. Pai S. et al. Foundation model for cancer imaging biomarkers. *Nat. Mach. Intell.* 6:354–367 (2024). <https://doi.org/10.1038/s42256-024-00807-9>
+14. Bachlechner T. et al. ReZero is all you need: fast convergence at large depth. *UAI* (2021). <https://arxiv.org/abs/2003.04887>

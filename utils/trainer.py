@@ -92,16 +92,19 @@ class Trainer:
         # ── Optimizer ─────────────────────────────────────────────────────────
         # Frozen params have requires_grad=False and are left out.
         # A trainable pretrained image encoder and a pretrained gene decoder each
-        # get their own (usually lower) learning rate.
+        # get their own (usually lower) learning rate; the zero-initialised
+        # residual gate gets a higher one (training.gate_learning_rate).
         base_lr = tcfg["learning_rate"]
         enc = getattr(model, "image_encoder", None)
         enc_ids = {id(p) for p in enc.parameters()} if enc is not None else set()
         dec_ids = ({id(p) for p in model.decoder_parameters()}
                    if pretrained_decoder and hasattr(model, "decoder_parameters") else set())
+        gate_params = model.gate_parameters() if hasattr(model, "gate_parameters") else []
+        gate_ids = {id(p) for p in gate_params}
         enc_params = [p for p in model.parameters() if id(p) in enc_ids and p.requires_grad]
         dec_params = [p for p in model.parameters() if id(p) in dec_ids and p.requires_grad]
         other_params = [p for p in model.parameters()
-                        if id(p) not in enc_ids | dec_ids and p.requires_grad]
+                        if id(p) not in enc_ids | dec_ids | gate_ids and p.requires_grad]
         groups = [{"params": other_params, "lr": base_lr}]
         if enc_params:
             groups.append({"params": enc_params,
@@ -109,6 +112,9 @@ class Trainer:
         if dec_params:
             groups.append({"params": dec_params,
                            "lr": gcfg.get("decoder_learning_rate", base_lr)})
+        if gate_params:
+            groups.append({"params": gate_params,
+                           "lr": tcfg.get("gate_learning_rate", 5e-3)})
         self.optimizer = torch.optim.AdamW(groups, weight_decay=tcfg["weight_decay"])
 
         total_steps = self.epochs * len(train_loader)

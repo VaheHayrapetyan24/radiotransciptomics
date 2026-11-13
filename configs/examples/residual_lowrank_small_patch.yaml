@@ -1,0 +1,306 @@
+# Clinical offset + low-rank head, small preset (d_model 64, linear tokenizer), 64^3 CT patch.
+# Ablation step 3 (run_1794507446): gain +0.011 (95% CI -0.007 to +0.028).
+#
+# Generated from configs/config.yaml (see it for comments on every key).
+# Changed: residual.enabled=True, residual.network_inputs=imaging, model.head=lowrank, model.d_model=64, model.nhead=4, model.dim_feedforward=128, tokenizer.projection=linear, training.weight_decay=0.01, training.batch_size=32, training.drop_last=False
+# Shuffled-CT control: set imaging.shuffle_control: true
+# Run: uv run train.py --config configs/examples/residual_lowrank_small_patch.yaml
+
+project:
+  name: radiogenomics_transformer
+  seed: 42
+  device: cuda
+data:
+  ct_features_path: data/ct_semantic_clinical_features.csv
+  rnaseq_path: data/GSE103584_R01_NSCLC_RNAseq.txt
+  rnaseq_log_base: 10
+  min_detected_frac: 0.7
+  sample_id_col: Case ID
+  cancer_gene_list: data/cancerGeneList.csv
+  radiomic_scaler: robust
+  rnaseq_scaler: standard
+  n_hvg: 2000
+  train_frac: 0.85
+  val_frac: 0
+  test_frac: 0.15
+tokenizer:
+  projection: linear
+  feature_groups:
+  - name: clinical_demographics
+    enabled: true
+    keywords:
+    - age
+    - gender_male
+    - smoking_never
+    - smoking_former
+    - smoking_current
+  - name: clinical_pathology
+    enabled: true
+    keywords:
+    - histology_adeno
+    - histology_squamous
+    - histology_largecell
+    - lymphovascular_invasion
+    - pleural_invasion
+    - percent_gg
+  - name: clinical_genomics
+    enabled: true
+    keywords:
+    - egfr_mutant
+    - kras_mutant
+    - alk_mutant
+  - name: nodule_location
+    enabled: true
+    keywords:
+    - axial_peripheral
+    - periphery_emphysema
+    - periphery_fibrosis
+    - periphery_normal
+    - periphery_scarring
+    - lobe_lingula
+    - lobe_lll
+    - lobe_lul
+    - lobe_rll
+    - lobe_rml
+    - lobe_rul
+    - tumor_loc_rul
+    - tumor_loc_rml
+    - tumor_loc_rll
+    - tumor_loc_lul
+    - tumor_loc_lll
+    - tumor_loc_l_lingula
+  - name: nodule_morphology
+    keywords:
+    - nodule_attenuation_ordinal
+    - margin_primary_smooth
+    - margin_primary_irregular
+    - margin_primary_lobulated
+    - margin_primary_spiculated
+    - margin_primary_poorly_defined
+    - margin_secondary_smooth
+    - margin_secondary_irregular
+    - margin_secondary_lobulated
+    - margin_secondary_spiculated
+    - margin_secondary_poorly_defined
+    - shape_round
+    - shape_oval
+    - shape_complex
+    - shape_polygonal
+    - calcification_present
+  - name: associated_findings
+    keywords:
+    - centrilobular_nodules___diffuse_rb_type_nodules
+    - satellite_nodules
+    - nodules_contralateral
+    - finding_pleural_attachment
+    - finding_vessel_attachment
+    - finding_bronchus_attachment
+    - finding_pleural_retraction
+    - finding_entering_airway
+    - finding_bronchovascular_thickening
+    - finding_vascular_convergence
+    - finding_septal_thickening
+    - finding_centrilobular_nodules
+    - internal_air_bronchogram
+  - name: internal_emphysema
+    enabled: true
+    keywords:
+    - emphysema
+    - fibrosis
+    - emphysema_severity
+    - internal_necrosis
+    - internal_cavitation
+    - internal_reticulation
+  - name: radiomics_firstorder
+    enabled: true
+    keywords:
+    - RadiomicsFirstOrder_10Percentile
+    - RadiomicsFirstOrder_90Percentile
+    - RadiomicsFirstOrder_Energy
+    - RadiomicsFirstOrder_Entropy
+    - RadiomicsFirstOrder_InterquartileRange
+    - RadiomicsFirstOrder_Kurtosis
+    - RadiomicsFirstOrder_Maximum
+    - RadiomicsFirstOrder_MeanAbsoluteDeviation
+    - RadiomicsFirstOrder_Mean
+    - RadiomicsFirstOrder_Median
+    - RadiomicsFirstOrder_Minimum
+    - RadiomicsFirstOrder_Range
+    - RadiomicsFirstOrder_RobustMeanAbsoluteDeviation
+    - RadiomicsFirstOrder_RootMeanSquared
+    - RadiomicsFirstOrder_Skewness
+    - RadiomicsFirstOrder_TotalEnergy
+    - RadiomicsFirstOrder_Uniformity
+    - RadiomicsFirstOrder_Variance
+  - name: radiomics_glcm
+    enabled: true
+    keywords:
+    - RadiomicsGLCM_Autocorrelation
+    - RadiomicsGLCM_ClusterProminence
+    - RadiomicsGLCM_ClusterShade
+    - RadiomicsGLCM_ClusterTendency
+    - RadiomicsGLCM_Contrast
+    - RadiomicsGLCM_Correlation
+    - RadiomicsGLCM_DifferenceAverage
+    - RadiomicsGLCM_DifferenceEntropy
+    - RadiomicsGLCM_DifferenceVariance
+    - RadiomicsGLCM_Id
+    - RadiomicsGLCM_Idm
+    - RadiomicsGLCM_Idmn
+    - RadiomicsGLCM_Idn
+    - RadiomicsGLCM_Imc1
+    - RadiomicsGLCM_Imc2
+    - RadiomicsGLCM_InverseVariance
+    - RadiomicsGLCM_JointAverage
+    - RadiomicsGLCM_JointEnergy
+    - RadiomicsGLCM_JointEntropy
+    - RadiomicsGLCM_MCC
+    - RadiomicsGLCM_MaximumProbability
+    - RadiomicsGLCM_SumAverage
+    - RadiomicsGLCM_SumEntropy
+    - RadiomicsGLCM_SumSquares
+  - name: radiomics_glrlm
+    enabled: true
+    keywords:
+    - RadiomicsGLRLM_GrayLevelNonUniformity
+    - RadiomicsGLRLM_GrayLevelNonUniformityNormalized
+    - RadiomicsGLRLM_GrayLevelVariance
+    - RadiomicsGLRLM_HighGrayLevelRunEmphasis
+    - RadiomicsGLRLM_LongRunEmphasis
+    - RadiomicsGLRLM_LongRunHighGrayLevelEmphasis
+    - RadiomicsGLRLM_LongRunLowGrayLevelEmphasis
+    - RadiomicsGLRLM_LowGrayLevelRunEmphasis
+    - RadiomicsGLRLM_RunEntropy
+    - RadiomicsGLRLM_RunLengthNonUniformity
+    - RadiomicsGLRLM_RunLengthNonUniformityNormalized
+    - RadiomicsGLRLM_RunPercentage
+    - RadiomicsGLRLM_RunVariance
+    - RadiomicsGLRLM_ShortRunEmphasis
+    - RadiomicsGLRLM_ShortRunHighGrayLevelEmphasis
+    - RadiomicsGLRLM_ShortRunLowGrayLevelEmphasis
+  - name: radiomics_glszm
+    enabled: true
+    keywords:
+    - RadiomicsGLSZM_GrayLevelNonUniformity
+    - RadiomicsGLSZM_GrayLevelNonUniformityNormalized
+    - RadiomicsGLSZM_GrayLevelVariance
+    - RadiomicsGLSZM_HighGrayLevelZoneEmphasis
+    - RadiomicsGLSZM_LargeAreaEmphasis
+    - RadiomicsGLSZM_LargeAreaHighGrayLevelEmphasis
+    - RadiomicsGLSZM_LargeAreaLowGrayLevelEmphasis
+    - RadiomicsGLSZM_LowGrayLevelZoneEmphasis
+    - RadiomicsGLSZM_SizeZoneNonUniformity
+    - RadiomicsGLSZM_SizeZoneNonUniformityNormalized
+    - RadiomicsGLSZM_SmallAreaEmphasis
+    - RadiomicsGLSZM_SmallAreaHighGrayLevelEmphasis
+    - RadiomicsGLSZM_SmallAreaLowGrayLevelEmphasis
+    - RadiomicsGLSZM_ZoneEntropy
+    - RadiomicsGLSZM_ZonePercentage
+    - RadiomicsGLSZM_ZoneVariance
+  - name: radiomics_ngtdm
+    enabled: true
+    keywords:
+    - RadiomicsNGTDM_Busyness
+    - RadiomicsNGTDM_Coarseness
+    - RadiomicsNGTDM_Complexity
+    - RadiomicsNGTDM_Contrast
+    - RadiomicsNGTDM_Strength
+  - name: radiomics_shape
+    enabled: true
+    keywords:
+    - RadiomicsShape_Elongation
+    - RadiomicsShape_Flatness
+    - RadiomicsShape_LeastAxisLength
+    - RadiomicsShape_MajorAxisLength
+    - RadiomicsShape_Maximum2DDiameterColumn
+    - RadiomicsShape_Maximum2DDiameterRow
+    - RadiomicsShape_Maximum2DDiameterSlice
+    - RadiomicsShape_Maximum3DDiameter
+    - RadiomicsShape_MeshVolume
+    - RadiomicsShape_MinorAxisLength
+    - RadiomicsShape_Sphericity
+    - RadiomicsShape_SurfaceArea
+    - RadiomicsShape_SurfaceVolumeRatio
+    - RadiomicsShape_VoxelVolume
+  - name: other_features
+    is_default: true
+    enabled: false
+    keywords: []
+model:
+  d_model: 64
+  nhead: 4
+  num_encoder_layers: 1
+  num_decoder_layers: 1
+  dim_feedforward: 128
+  dropout: 0.15
+  activation: gelu
+  pos_encoding: learned
+  head: lowrank
+  residual_gate: false
+training:
+  epochs: 150
+  batch_size: 32
+  drop_last: false
+  learning_rate: 5.0e-05
+  gate_learning_rate: 0.005
+  freeze_image_encoder: true
+  image_encoder_learning_rate: 5.0e-05
+  weight_decay: 0.01
+  warmup_frac: 0.1
+  gradient_clip: 1.0
+  loss:
+    mse_weight: 0.4
+    pearson_weight: 0.1
+    pearson_gene_weight: 0.5
+    variance_weight: 0
+  early_stopping:
+    patience: 50
+    monitor: val_pearson
+    min_delta: 1.0e-05
+  num_workers: 4
+  kfold: 5
+  checkpoint_dir: checkpoints
+  log_dir: logs
+evaluation:
+  n_permutations: 400000
+  n_permutations_pooled: 400000
+  permutation_device: auto
+  permutation_stop_exceed: 20
+  alpha: 0.05
+  fdr_method: holm-sidak
+gene_pretraining:
+  checkpoint: pretrained_models/gene_decoder_tcga_lung.pt
+  restrict_hvg_to_vocab: true
+  freeze_decoder: true
+  decoder_learning_rate: 1.0e-05
+  alignment_weight: 1.0
+residual:
+  enabled: true
+  feature_set: clinical
+  axes: tcga
+  pca_components: 20
+  inner_folds: 5
+  tcga_path: data/tcga_lung/tcga_lung_fpkm.npz
+  n_bootstrap: 2000
+  network_inputs: imaging
+  alignment_weight: 0.0
+imaging:
+  enabled: true
+  encoder: cnn
+  fmcib_features: data/fmcib_features.csv
+  fmcib_crop_dir: data/fmcib_crops
+  fmcib_pca: 16
+  augment_ct_patches: false
+  shuffle_control: false
+  dicom_root: /media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074
+  pretrained_encoder: pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt
+  patch_cache_dir: data/ct_patches_64
+  coords_csv: data/aim_nodule_coords.csv
+  radiomics_csv: data/radiomics_features_new.csv
+  patch_size: 64
+  hu_window_centre: -600
+  hu_window_width: 1500
+attention:
+  save_maps: true
+  top_k_radiomic: 10
+  top_k_genes: 50
