@@ -383,6 +383,30 @@ Non-residual check: the low-rank head (small preset) on clinical inputs only, wi
 - **FMCIB is the best configuration, but not clearly better than the patch.** It gives a gain of +0.017, a CI that excludes 0 (just), 64.5% of genes improved and residual r +0.069. Against step 3 the difference is +0.007 (CI −0.002 to +0.015). It is also the cheapest model (48k parameters, about 3 minutes per run).
 - **Caveats.** This is one seed. Five steps were tested, so the lower CI bound of step 4 (+0.002) would not survive a multiple-comparison correction. The learning rate was not tuned (see "Open: learning rate"), and the clinical-only check suggests the small network is under-trained. The next steps are to repeat steps 3 and 4 with 2–3 seeds and shuffle derangements, and to choose the learning rate by inner CV.
 
+#### Does the attention matter? (2026-11-13)
+
+Step 4 is called a transformer, but its only attention is one encoder layer over 11 tokens. This test compares it with three simpler models. All four use the same folds, seed 42, inputs, clinical offset and low-rank head on the 20 TCGA axes. The inputs are the 161 columns of the 10 imaging groups plus the 16 per-fold FMCIB PCs. The networks keep step 4's training: 150 epochs, learning rate 5e-5, weight decay 0.01, batch size 32. Nothing was tuned on the test folds.
+
+- **Linear:** low-rank ridge (`utils/lowrank.LowRankRidge`) from the same scaled columns onto the same axes, predicting target − offset. Alpha is chosen per axis by leave-one-out on the train patients only. On the default grid (1e-2 to 1e5), most axes chose 1e5, the top of the grid. The run reported here uses a grid up to 1e8; the clinical offset keeps the default grid. That default-grid run (`run_1794573629`) gave a gain of −0.012 (−0.035, +0.013). Script: the scratchpad `ridge_residual.py`, which replaces only `run_fold` in `train.py`.
+- **No attention** (`model.mixer: none`, or equivalently `model.num_encoder_layers: 0`): token projections (Linear → LayerNorm per group) → mean over tokens → low-rank head. 14.5k parameters.
+- **MLP** (`model.mixer: mlp`, `model.mlp_hidden: 206`): the same 161 columns, concatenated → Linear(161, 206) → GELU → Dropout → Linear(206, 64) → low-rank head. 48.0k parameters, against 48.1k for step 4.
+
+The default `model.mixer: transformer` leaves every existing config unchanged. Configs are in `sweep_configs/attn/`. Scores are pooled out-of-fold over 117 patients and 1,765 genes, centred within folds. CIs come from 2,000 paired patient bootstraps, resampled within folds. "Δ vs step 4" is the paired difference in gain.
+
+| Model | Run (real / shuffled) | Params | r, offset + model | Gain (95% CI) | Residual r | Shuffled gain | Real − shuffled (95% CI) | Δ vs step 4 (95% CI) |
+|---|---|---|---|---|---|---|---|---|
+| Step 4: 1 encoder layer | `run_1794508104` / `run_1794508270` | 48.1k | 0.2345 | +0.017 (+0.001, +0.034) | +0.069 | −0.031 | +0.048 (+0.027, +0.069) | — |
+| Linear (ridge) | `run_1794573687` / `run_1794573717` | 161 × 20 | 0.2167 | −0.001 (−0.021, +0.020) | +0.058 | −0.057 | +0.056 (−0.013, +0.107) | −0.018 (−0.042, +0.009) |
+| No attention | `run_1794573742` / `run_1794573893` | 14.5k | 0.2339 | +0.017 (+0.005, +0.029) | +0.072 | −0.021 | +0.038 (+0.022, +0.053) | −0.001 (−0.006, +0.005) |
+| MLP | `run_1794574062` / `run_1794574221` | 48.0k | **0.2427** | **+0.026 (+0.005, +0.045)** | **+0.087** | −0.029 | +0.054 (+0.025, +0.081) | +0.008 (−0.008, +0.022) |
+
+**Reading:**
+
+- **The attention layer adds nothing.** Removing it changes the gain by −0.0006 (CI −0.006 to +0.005). The no-attention model has the same gain (+0.017) with a tighter CI that excludes 0, and it uses 30% of the parameters. The step 4 model should not be described as a transformer that earns its keep. It works as a per-group linear embedding, averaged, then a low-rank linear readout.
+- **An MLP of the same size does at least as well.** It gives the best gain so far, +0.026 (CI +0.005 to +0.045), and the best residual r, +0.087. Its edge over step 4 (+0.008) has a CI that includes 0, so the honest claim is "no worse", not "better".
+- **The linear ridge does not match the networks.** It adds no gain (−0.001), even though its residual r (+0.058) is positive. It is 0.018 below step 4, with a CI that includes 0 (−0.042 to +0.009), so it is not clearly worse. Its shuffled twin is also badly negative (−0.057), so leave-one-out alpha leaves some axes under-regularised. What separates the networks from ridge is probably not the non-linearity as such. More likely it is the shared, heavily regularised path: zero-initialised head, weight decay and a fixed 150 epochs from 0, which acts like early stopping. That has not been tested.
+- **Caveats.** Same as above: one seed and one shuffle derangement. Three more models were added to the comparison, so none of these CIs is corrected for multiple testing. The MLP and no-attention numbers are not tuned. They inherit step 4's learning rate and epochs, which favours step 4 if anything.
+
 ### Which tokens and axes carry the gain (occlusion, `run_1794508104`)
 
 The low-rank head has no gene→token attention, so `lowrank_attribution.py` occludes instead. For each fold, each token group of the **test** patients is replaced by its train-set mean, and the trained model is re-run without retraining. The change in the 20 standardised scores maps exactly to genes through the fixed axes, (Δs ⊙ scale) @ W. The script also sets one score at a time to 0 to see which axes carry the gain.
@@ -429,11 +453,41 @@ The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1�
 
 | File | Model |
 |---|---|
+| `transformer_decoder.yaml` | original model, no offset: a token per feature group + CNN patch token → gene decoder (2,000 gene queries). Same as `configs/config.yaml` |
 | `residual_decoder_imaging.yaml` | offset + decoder head, 64³ patch, alignment on (`run_1794491036`) |
 | `residual_lowrank_imaging.yaml` | offset + low-rank head, `d_model` 256, 64³ patch (ablation step 2) |
 | `residual_lowrank_small_patch.yaml` | offset + low-rank head, small preset, 64³ patch (step 3) |
 | `residual_lowrank_small_fmcib.yaml` | offset + low-rank head, small preset, FMCIB token (step 4, best) |
 | `lowrank_small_clinical.yaml` | no offset: low-rank head, small preset, clinical tokens only (r 0.184) |
+
+### Number of TCGA axes k (2026-11-13)
+
+`residual.pca_components: 20` was inherited from the `baseline.py` default and had never been tested.
+
+- **Scree on TCGA alone** (1,017 patients, each fold's 2,000 genes, z-scored as in `TCGAAxes`): there is no sharp elbow. Cumulative variance is 43% at 5 axes, 53% at 10, 62% at 20, 67% at 30 and 80% at 100. The broken-stick rule keeps 30–32 axes. A knee detector gives 12, 20 or 32 depending on its window (50, 100 or 200 components), so TCGA alone does not pick k.
+- **Nested CV on the clinical `tcga_pca` ridge (the offset).** For each outer fold, k ∈ {5, 10, 15, 20, 25, 30, 40, 50} was chosen by 3 × 5-fold inner CV on the outer-train patients only. Gene selection and scaling were done once per outer fold.
+  - The inner curves are flat: per fold, every k lies within 0.005 r of the best. The chosen k jumps between folds (5, 40, 15, 10, 5).
+  - Outer test (1,765 genes): nested selection gives 0.2173 and fixed k = 20 gives 0.2178. The difference from k = 20 is at most +0.004 for any fixed k (k = 5: +0.0043, 95% CI −0.003 to +0.011), and every CI includes 0.
+  - **Reading:** ridge chooses its penalty separately for each axis, so axes that the clinical features cannot predict shrink to about 0, and adding them changes little. k does not matter for the offset, and 20 stays. The network head's k was not tested. There k sets the output capacity rather than the number of predictable axes, so the flat result may not carry over.
+
+### All genes, low-rank head + small preset + FMCIB (2026-11-13)
+
+- **Setup:** step 4 with `data.n_hvg: -1` (new: all genes that pass the filters) and `gene_pretraining.restrict_hvg_to_vocab: false`. That leaves about 10,700 genes per fold: detected in ≥ 70% of train patients and present in TCGA, which the axes need. 10,595 genes are selected in all 5 folds. The TCGA axes (k = 20) are computed over these genes.
+- **Permutations** were raised to `n_permutations(_pooled): 2,200,000`, following the config rule n ≈ 10·G/α for G ≈ 10,700. With adaptive stopping the pooled test takes about 1 minute.
+- Configs: `sweep_configs/ladder/s5_lowrank_small_fmcib_allgenes{,_shuffled}.yaml`. Runs: `run_1794571681` (real) and `run_1794572163` (shuffled).
+
+| 10,595 genes | Real | Shuffled |
+|---|---|---|
+| r, offset alone | 0.1300 | 0.1300 |
+| r, offset + network | 0.1319 | 0.0979 |
+| Gain (95% CI) | +0.002 (−0.017, +0.021) | −0.032 (−0.049, −0.015) |
+| Genes improved | 50.0% | 20.7% |
+| Residual r | +0.027 (−0.017, +0.070) | −0.069 |
+| Significant genes (Holm–Šidák, pooled permutation test) | 421 | 283 |
+
+- Real − shuffled gain: +0.034 (+0.010, +0.059).
+- **Split by gene set:** on the 1,765 genes of the 2,000-gene run, the all-genes model gains +0.018 (+0.001, +0.034), the same as step 4 (+0.017; difference +0.0005, CI −0.006 to +0.006). On the other 8,830 genes the gain is −0.001 (−0.022, +0.019).
+- **Reading:** CT adds something only for the high-variance genes. Adding the low-variance genes neither helps nor hurts the network, but it dilutes the mean: mean r drops to 0.13 because those genes are harder to predict, even for the clinical offset. The offset r on the 1,765 common genes also falls (0.218 → 0.211), because axes computed over 10,600 genes fit them less closely. 421 significant genes is more than the 361 of step 4, but that count comes from testing more genes, not from better prediction of the same genes.
 
 ### Files
 

@@ -36,6 +36,12 @@ Residual gate (model.residual_gate, decoder head, clinical-residual mode): the
 output is multiplied by a per-gene gate initialised to 0, so offset + network
 starts exactly at the clinical offset. With the low-rank head the score layer is
 zero-initialised in residual mode, which has the same effect.
+
+Mixer ablations (model.mixer, low-rank head only; default 'transformer'):
+  'none' : no encoder layer — token projections → mean over tokens → low-rank head
+           (same as model.num_encoder_layers: 0)
+  'mlp'  : no tokens — the enabled groups' feature columns, concatenated →
+           Linear(F, model.mlp_hidden) → GELU → Dropout → Linear(·, d_model) → low-rank head
 """
 
 from __future__ import annotations
@@ -98,10 +104,19 @@ class RadiogenomicsTransformer(nn.Module):
         residual_gate: bool = False,
         tokenizer_projection: str = "mlp",
         image_encoder_dim: int | None = None,
+        mixer: str = "transformer",
+        mlp_hidden: int = 256,
     ):
         super().__init__()
         if head not in ("decoder", "lowrank"):
             raise ValueError(f"model.head must be 'decoder' or 'lowrank', got '{head}'")
+        if mixer == "transformer" and num_encoder_layers == 0:
+            mixer = "none"
+        if mixer not in ("transformer", "none", "mlp"):
+            raise ValueError(f"model.mixer must be 'transformer', 'none' or 'mlp', got '{mixer}'")
+        if mixer != "transformer" and (head != "lowrank" or use_image_encoder):
+            raise ValueError("model.mixer 'none' / 'mlp' needs model.head: lowrank and no CNN image token")
+        self.mixer = mixer
         self.d_model = d_model
         self.n_genes = n_genes
         self.head = head
@@ -139,6 +154,15 @@ class RadiogenomicsTransformer(nn.Module):
             self.image_encoder = None
             self.image_pos_emb = None
 
+        self.mlp = None
+        if mixer == "mlp":
+            # same input columns as the tokens, concatenated; the tokenizer is not used
+            self.register_buffer("mlp_idx", torch.tensor(
+                sorted(i for idx in self.tokenizer.group_indices for i in idx), dtype=torch.long))
+            self.mlp = nn.Sequential(nn.Linear(len(self.mlp_idx), mlp_hidden), nn.GELU(),
+                                     nn.Dropout(dropout), nn.Linear(mlp_hidden, d_model))
+            self.tokenizer = None
+
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model,
             nhead=nhead,
@@ -148,12 +172,12 @@ class RadiogenomicsTransformer(nn.Module):
             batch_first=True,
             norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(
+        self.encoder = (nn.TransformerEncoder(
             encoder_layer,
             num_layers=num_encoder_layers,
             norm=nn.LayerNorm(d_model),
             enable_nested_tensor=False,
-        )
+        ) if mixer == "transformer" else None)
 
         self.residual_gate = None
         if head == "lowrank":
@@ -305,6 +329,17 @@ class RadiogenomicsTransformer(nn.Module):
         (B, G, T[+1], n_dec_layers) averaged over heads.
         Low-rank head: {'predictions': (B, G), 'scores': (B, k)}; no attention maps.
         """
+        if self.mixer != "transformer":   # ablations: no attention between tokens
+            if self.mixer == "mlp":
+                pooled = self.mlp(ct_features[:, self.mlp_idx])       # (B, d)
+            else:
+                pooled = self.tokenizer(ct_features).mean(dim=1)      # (B, d)
+            if return_attention:
+                raise ValueError("The low-rank head has no gene→token cross-attention maps")
+            scores = self.score_head(pooled)
+            return {"scores": scores,
+                    "predictions": (scores * self.score_scale) @ self.axes}
+
         tokens = self.tokenizer(ct_features)                          # (B, T, d)
 
         if self.use_image_encoder:
@@ -396,6 +431,8 @@ def build_transformer_model(
         residual=bool(rcfg.get("enabled", False)),
         residual_gate=bool(mcfg.get("residual_gate", False)),
         tokenizer_projection=cfg["tokenizer"].get("projection", "mlp"),
+        mixer=mcfg.get("mixer", "transformer"),
+        mlp_hidden=int(mcfg.get("mlp_hidden", 256)),
     )
 
 

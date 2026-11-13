@@ -250,8 +250,8 @@ def _find_patient_id_col(df: pd.DataFrame, preferred: str) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def select_hvg_idx(rna_train: np.ndarray, n_hvg: int) -> np.ndarray:
-    """Column indices of the top-``n_hvg`` most variable genes (computed on train rows)."""
-    n_hvg = min(n_hvg, rna_train.shape[1])
+    """Column indices of the top-``n_hvg`` most variable genes (computed on train rows); -1 = all."""
+    n_hvg = rna_train.shape[1] if n_hvg < 0 else min(n_hvg, rna_train.shape[1])
     var = rna_train.var(axis=0, ddof=1)
     # stable sort so ties are broken deterministically by column order
     return np.sort(np.argsort(-var, kind="stable")[:n_hvg])

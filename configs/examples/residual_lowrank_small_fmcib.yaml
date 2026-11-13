@@ -20,7 +20,7 @@ data:
   cancer_gene_list: data/cancerGeneList.csv
   radiomic_scaler: robust
   rnaseq_scaler: standard
-  n_hvg: 2000
+  n_hvg: -1
   train_frac: 0.85
   val_frac: 0
   test_frac: 0.15
@@ -250,9 +250,9 @@ training:
   warmup_frac: 0.1
   gradient_clip: 1.0
   loss:
-    mse_weight: 0.4
-    pearson_weight: 0.1
-    pearson_gene_weight: 0.5
+    mse_weight: 1
+    pearson_weight: 0
+    pearson_gene_weight: 0
     variance_weight: 0
   early_stopping:
     patience: 50
@@ -263,15 +263,15 @@ training:
   checkpoint_dir: checkpoints
   log_dir: logs
 evaluation:
-  n_permutations: 400000
-  n_permutations_pooled: 400000
+  n_permutations: 2200000
+  n_permutations_pooled: 2200000
   permutation_device: auto
   permutation_stop_exceed: 20
   alpha: 0.05
   fdr_method: holm-sidak
 gene_pretraining:
   checkpoint: pretrained_models/gene_decoder_tcga_lung.pt
-  restrict_hvg_to_vocab: true
+  restrict_hvg_to_vocab: false
   freeze_decoder: true
   decoder_learning_rate: 1.0e-05
   alignment_weight: 1.0

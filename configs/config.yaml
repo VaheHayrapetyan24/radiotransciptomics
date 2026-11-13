@@ -23,7 +23,7 @@ data:
   # Preprocessing
   radiomic_scaler: "robust" # "robust" | "standard" | "minmax"
   rnaseq_scaler: "standard" # applied per-gene after HVG selection
-  n_hvg: 2000 # top N highly variable genes (selected on the train split of each fold); 0 = OncoKB cancer genes
+  n_hvg: 2000 # top N highly variable genes (selected on the train split of each fold); 0 = OncoKB cancer genes; -1 = all genes passing the filters
 
   # Splits (random). val_frac: 0 → no validation set, no early stopping,
   # train for training.epochs and evaluate the final weights.
