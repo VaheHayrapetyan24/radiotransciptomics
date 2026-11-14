@@ -3,7 +3,8 @@
 Predicting tumour gene expression (GSE103584 RNA-seq) from CT: semantic CT features,
 clinical variables, PyRadiomics features and the CT patch / FMCIB features, with a
 cross-modal transformer, a clinical-residual model and linear baselines. Method notes,
-results and references are in [FEATURES.md](FEATURES.md).
+results and references are in [FEATURES.md](FEATURES.md); the final model comparison
+(and the comparison with HE2RNA) is in [results.md](results.md).
 
 ## Layout
 
@@ -27,6 +28,7 @@ utils/
   evaluation/                metrics, pooled cross-validation test, attention analysis
 scripts/                     run from the repository root with `uv run python -m scripts.<name>`
   baseline.py                linear baselines on the same folds
+  compare_models.py          side-by-side evaluation of finished runs (see results.md)
   pretrain_gene_decoder.py   TCGA masked-expression pretraining of the gene decoder
   lowrank_attribution.py     occlusion attribution of a low-rank-head run
   check_imaging.py           CT patch pipeline diagnostic

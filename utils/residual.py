@@ -21,7 +21,7 @@ from sklearn.model_selection import KFold
 
 from models.tokenizer import assign_feature_groups
 from utils.data.tcga import TCGAAxes
-from utils.evaluation.cross_validation import pool_folds, pooled_gene_r
+from utils.evaluation.cross_validation import pool_folds, pooled_gene_r, within_fold_bootstrap
 
 logger = logging.getLogger(__name__)
 
@@ -149,10 +149,8 @@ def residual_gain(fold_results: list[dict], output_dir: Path, cfg: dict, seed: i
 
     n_boot = int((cfg.get("residual") or {}).get("n_bootstrap", 2000))
     rng = np.random.default_rng(seed)
-    rows_by_fold = [np.flatnonzero(fold_of == fold) for fold in np.unique(fold_of)]
     gain_boot, residual_r_boot = np.empty(n_boot), np.empty(n_boot)
-    for b in range(n_boot):
-        idx = np.concatenate([rng.choice(fold_rows, size=len(fold_rows)) for fold_rows in rows_by_fold])
+    for b, idx in enumerate(within_fold_bootstrap(fold_of, n_boot, rng)):
         gain_boot[b] = (pooled_gene_r(preds[idx], targets[idx], fold_of[idx]).mean()
                         - pooled_gene_r(offsets[idx], targets[idx], fold_of[idx]).mean())
         residual_r_boot[b] = pooled_gene_r(preds[idx] - offsets[idx], targets[idx] - offsets[idx],

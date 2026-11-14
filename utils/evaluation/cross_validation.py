@@ -134,6 +134,13 @@ def pooled_gene_r(preds: np.ndarray, targets: np.ndarray, fold_of: np.ndarray) -
         (preds_c * preds_c).sum(0) * (targets_c * targets_c).sum(0) + 1e-12)
 
 
+def within_fold_bootstrap(fold_of: np.ndarray, n_boot: int, rng: np.random.Generator):
+    """Yield ``n_boot`` row-index arrays, patients resampled with replacement within each fold."""
+    rows_by_fold = [np.flatnonzero(fold_of == fold) for fold in np.unique(fold_of)]
+    for _ in range(n_boot):
+        yield np.concatenate([rng.choice(fold_rows, size=len(fold_rows)) for fold_rows in rows_by_fold])
+
+
 def pooled_evaluation(folds: list[FoldPredictions], cfg: dict, seed: int,
                       output_dir: Path) -> dict:
     """Pool the folds, test every gene once, write results to ``output_dir``."""

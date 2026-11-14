@@ -1,5 +1,7 @@
 # Features
 
+The final side-by-side evaluation of the main models is in [results.md](results.md).
+
 ## Gene-decoder pretraining on TCGA lung RNA-seq
 
 **Status:** implemented and smoke-tested on synthetic data. Not yet run on real TCGA data.
