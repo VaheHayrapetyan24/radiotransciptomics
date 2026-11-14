@@ -5,9 +5,14 @@
 \usepackage[style=ieee, backend=biber]{biblatex} % Loads the package
 \usepackage{todonotes}
 \addbibresource{refs.bib}
+% let long URLs/DOIs in the bibliography break at digits and letters
+\setcounter{biburlnumpenalty}{100}
+\setcounter{biburlucpenalty}{100}
+\setcounter{biburllcpenalty}{100}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{booktabs}
+\usepackage{tabularx}
  % \geometry{
  % a4paper,
  % total={160mm,257mm},
@@ -30,7 +35,7 @@ Architectures\\
     \large \today\\[0.5em]
     \large Vahe Hayrapetyan \par
 \endgroup
-\rule{\textwidth}{0.4pt}
+\noindent\rule{\textwidth}{0.4pt}
 
 \begin{abstract}
      Non Small Cell Lung Cancer remains one of the most wide-spread and fatal types of cancer. RNA sequencing sheds a light on the inner workings of the tumor, however the tissue extraction is an invasive and complicated procedure. Thus non invasive methods of tumor assessment and therapy response prediction are preferable, and have been shown to have promising results by the recent studies in Radiotranscriptomics, which is an emerging field that merges the quantitative medical imaging with gene expression and RNA profile data. This thesis introduces a machine learning model based on transformer architecture designed for translating cross-modality data including 3D scans from Computed Tomography imaging, semantic image features recorded by a thoracic radiologist and radiomic features extracted by PyRadiomics library into RNA expression data. The GSE103584 is the main dataset used for training and evaluating the model, along with several other CT imaging datasets used for pretraining the image encoder. We show that there is a significant correlation between the data and RNA expression and that transformer architecture can prove to be effective in RNA expression prediction.
@@ -315,7 +320,7 @@ All computations, including data preprocessing, model pretraining, model trainin
 
 Python 3.11.16 was used with uv 0.12.11 as the package and virtual environment management. The complete list of Python packages is specified in the appendix \ref{python-package-versions}. 
 
-\section{Models}
+\section{Models}\label{sec:models}
 
 We have experimented with several model architectures divided into two groups - transformer and CNN, and are presenting 6 models. In this chapter we aim to demonstrate the strengths and weaknesses of each approach. Since the main dataset is very limited, the performance of the models may vary significantly between folds (?), hence each presented metric will be averaged across 5 fold testing set. The dataset of 117 patients was split into 75\% training, 10\% validation, and 15\% testing sets. We present the results of both methods of gene selection - NHVG (N Highly Variable Genes) and OKB (591 genes from OncoDB database \cite{chakravarty2017oncokb}) for each model.
 
@@ -513,7 +518,169 @@ PCG was used over the validation set for comparing performance between epochs, w
 
 % token, config selection
 
-\section{Results}
+\section{Results}\label{results}
+
+We compare the three main models on the same patients, folds and genes of the main dataset, and then set them against HE2RNA \cite{schmauch2020deep}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
+
+\subsection{Setup}\label{results-setup}
+
+All three models use the same setup:
+\begin{itemize}
+    \item \textbf{Data:} GSE103584, 117 patients.
+    \item \textbf{Cross-validation:} 5-fold, seed 42, no validation split (no early stopping). Every model trains on the same patients in each fold.
+    \item \textbf{Genes:} 2,000 HVGs per fold, picked within the pretrained TCGA vocabulary. \textbf{1,765 genes} are selected in all five folds.
+    \item \textbf{Scoring:} pooled out-of-fold. Each patient is predicted by the fold model that never saw them. Predictions and targets are centred within each fold, then one per-gene Pearson $r$ is computed over all 117 patients.
+    \item \textbf{Significance:} one-sided permutation test, with patients shuffled within folds (400k permutations), then Holm--\v{S}id\'{a}k correction across genes at $\alpha = 0.05$.
+    \item \textbf{Pairwise differences:} paired patient bootstrap, resampled within folds (2,000 resamples).
+\end{itemize}
+
+The compared models are listed in Table~\ref{tab:compared_models}. ``Best baseline'' means the best baseline on these genes: on 1,765 genes the clinical \texttt{tcga\_pca} model ($r = 0.217$, 332 significant genes) beats the clinical \texttt{ridge} and \texttt{gse\_pca} models, and every baseline that also sees imaging features ($r = 0.13$--$0.14$).
+
+\begin{table}[ht]
+\centering
+\caption{Models compared in this section.}
+\label{tab:compared_models}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\# & Model & Inputs \\
+\midrule
+1 & \textbf{Best baseline}: \texttt{tcga\_pca} low-rank ridge onto 20 fixed TCGA expression axes & clinical only (age, sex, smoking, histology, invasion, EGFR/KRAS/ALK) \\
+2 & \textbf{Transformer + gene decoder}: MLP token projection, TCGA-pretrained frozen decoder, alignment loss & all tokens + $64^3$ CT patch (rotation-pretrained CNN) \\
+3 & \textbf{Low-rank small FMCIB}: clinical offset (= model 1) + small network $\rightarrow$ low-rank head on the same 20 TCGA axes & imaging tokens + 16 FMCIB PCs \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Main results}\label{results-main}
+
+Table~\ref{tab:main_results} reports the metrics on the 1,765 shared genes, and Table~\ref{tab:paired_differences} the paired differences between models.
+
+\begin{table}[ht]
+\centering
+\caption{Main results (1,765 genes, $n = 117$). Best value per row in bold.}
+\label{tab:main_results}
+\small
+\begin{tabularx}{\textwidth}{@{}Xccc@{}}
+\toprule
+Metric & 1 Baseline & 2 Transformer decoder & 3 Low-rank FMCIB \\
+\midrule
+Pooled mean per-gene $r$ & 0.217 & 0.202 & \textbf{0.235} \\
+Pooled median per-gene $r$ & 0.215 & 0.193 & \textbf{0.227} \\
+Mean per-gene Spearman & 0.208 & 0.208 & \textbf{0.231} \\
+Mean per-gene $R^2$ & 0.062 & 0.032 & \textbf{0.069} \\
+Genes with $r > 0$ & 90.1\% & 89.3\% & \textbf{93.1\%} \\
+Genes with $r > 0.5$ & 5.5\% & 5.2\% & \textbf{6.7\%} \\
+Fold-mean $r$ (HE2RNA-style) & 0.226 & 0.206 & \textbf{0.242} \\
+Significant genes (Holm--\v{S}id\'{a}k) & 332 (18.8\%) & 282 (16.0\%) & \textbf{361 (20.5\%)} \\
+Genes with pooled $r > 0.20$ & 940 & 852 & \textbf{995} \\
+Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Paired differences in mean per-gene $r$ (paired patient bootstrap within folds).}
+\label{tab:paired_differences}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Comparison & $\Delta$ mean $r$ & 95\% CI & Genes improved \\
+\midrule
+Low-rank FMCIB $-$ baseline & \textbf{+0.017} & $+0.002$ to $+0.034$ & 64.5\% \\
+Transformer decoder $-$ baseline & $-0.015$ & $-0.061$ to $+0.032$ & 42.8\% \\
+Low-rank FMCIB $-$ transformer decoder & $+0.033$ & $-0.004$ to $+0.070$ & 63.1\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{Only the low-rank FMCIB model beats the clinical baseline, and only narrowly.} The CI excludes 0 and the gain is consistent across genes (64.5\% improve), but its size is $+0.017$ in $r$. The baseline already explains most of what is predictable.
+    \item \textbf{The transformer decoder is the weakest of the three, but not clearly.} It is 0.015 below the clinical-only linear model in $r$ (CI $-0.061$ to $+0.032$) and 0.033 below the low-rank model (CI $-0.004$ to $+0.070$). Neither difference is significant. With 6.9M parameters it does not beat 20 ridge maps on clinical variables.
+    \item \textbf{The MLP token projection is used because it beat the linear one.} The same model with a linear token projection gave $r = 0.178$ with 211 significant genes. Linear $-$ MLP: $-0.024$ (95\% CI $-0.051$ to $+0.004$), with 35\% of genes improved.
+    \item \textbf{Reproducibility:} re-running model 3 on the refactored code gives the same $r$ (0.2345) and gain ($+0.0172$, same CI). It finds 357 significant genes instead of 361; the difference is Monte Carlo noise in the permutation p-values of genes near the cutoff.
+    \item \textbf{The significance threshold is not one number.} The permutation test does not assume normality, so a heavy-tailed gene can pass at low $r$ (TRAM1 at $r = 0.226$). Most significant genes have $r \geq 0.34$, and every gene with $r > 0.38$ is significant.
+\end{itemize}
+
+\subsection{All genes}\label{results-all-genes}
+
+Closer to the genome-wide setting of HE2RNA, we trained the same low-rank FMCIB model on all genes that pass the filters (detected in at least 70\% of training patients and present in TCGA). Results are in Table~\ref{tab:all_genes}.
+
+\begin{table}[ht]
+\centering
+\caption{Low-rank FMCIB model on all genes (10,595 genes, $n = 117$).}
+\label{tab:all_genes}
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+Metric & Value \\
+\midrule
+Pooled mean / median per-gene $r$ & 0.132 / 0.120 \\
+Fold-mean $r$ & 0.140 \\
+Significant genes (Holm--\v{S}id\'{a}k, 2.2M permutations) & 421 (4.0\%) \\
+Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison with HE2RNA}\label{results-he2rna}
+
+Table~\ref{tab:he2rna} compares our best model with HE2RNA \cite{schmauch2020deep} on TCGA lung cancer.
+
+\begin{table}[ht]
+\centering
+\caption{Comparison with HE2RNA \cite{schmauch2020deep}.}
+\label{tab:he2rna}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+ & HE2RNA, TCGA lung (LUAD + LUSC) & Ours, best model (low-rank FMCIB) \\
+\midrule
+Input & H\&E whole-slide image of the \textbf{same tissue} that was sequenced & CT (semantic features, radiomics, FMCIB embedding) + clinical \\
+Patients / samples & \textbf{1,046 slides} (of 8,725 patients pan-cancer; trained on all 28 cancers) & \textbf{117} \\
+Genes tested & 30,839 (nonzero median expression) & 1,765 HVGs, or 10,595 (all genes that pass the filters) \\
+CV & 5-fold, per-gene $r$ averaged over folds; early stopping on 10\% of train & 5-fold, pooled out-of-fold (fold-mean also reported); no early stopping \\
+Null for significance & the same architecture, \textbf{untrained} & \textbf{permuted patients} (within folds) \\
+Correction & Holm--\v{S}id\'{a}k per cancer type, $\alpha = 0.05$ & Holm--\v{S}id\'{a}k, $\alpha = 0.05$ \\
+$r$ needed for significance & \textbf{0.20} & $\approx 0.34$--$0.38$ (1,765 genes); $\approx 0.37$--$0.44$ (10,595 genes) \\
+Significant genes & \textbf{15,391 / 30,839 ($\approx$ 50\%)} & 361 / 1,765 (20\%); 421 / 10,595 (4\%) \\
+Mean per-gene $r$ & not stated in the text (violin plot only) & 0.235 (HVGs); 0.132 (all genes) \\
+Genes with $r > 0.20$ & $\geq$ 15,391 (all significant genes clear 0.20) & 995 / 1,765; 2,973 / 10,595 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+HE2RNA has a large advantage for four reasons.
+\begin{enumerate}
+    \item \textbf{Modality.} H\&E is a picture of the sequenced tissue itself: cell types, immune infiltrate, stroma and proliferation are all visible. CT at about 1\,mm resolution sees only shape, density and texture. HE2RNA's best-predicted genes are immune, T-cell and cell-cycle genes, i.e.\ exactly what a slide shows directly.
+    \item \textbf{Sample size sets the bar.} The $r$ needed for significance falls with $n$. A one-sided $t$ approximation of the first Holm--\v{S}id\'{a}k step at $\alpha = 0.05$ gives the thresholds in Table~\ref{tab:r_needed}. At $n = 117$, a gene needs about \textbf{2--3 times the correlation} to count as significant. Our 2,973 genes with $r > 0.20$ would mostly be significant at HE2RNA's sample size, if that $r$ held up.
+    \item \textbf{Training data.} HE2RNA trained one model on about 10,500 slides from all of TCGA, then fine-tuned. Our network sees about 94 patients per fold. TCGA enters only as fixed gene axes, because TCGA has no matching CT.
+    \item \textbf{The null hypotheses differ.} ``Better than an untrained network'' is a weaker null than ``better than shuffled patients''. An untrained model can produce correlations near 0 with a narrow spread, so the comparison favours HE2RNA a little more.
+\end{enumerate}
+
+\begin{table}[ht]
+\centering
+\caption{Correlation needed for significance (one-sided $t$ approximation, first Holm--\v{S}id\'{a}k step, $\alpha = 0.05$). HE2RNA reports 0.20 for the last row; their per-fold averaging and untrained-model null differ from this approximation.}
+\label{tab:r_needed}
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+Setting & $r$ needed \\
+\midrule
+$n = 117$, 1,765 genes & 0.37 \\
+$n = 117$, 30,839 genes & 0.42 \\
+$n = 1{,}046$, 30,839 genes & 0.14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In summary:
+\begin{itemize}
+    \item From CT, at $n = 117$, the best model predicts about 1 in 5 of the 1,765 most variable genes significantly, with mean $r = 0.235$. HE2RNA predicts about half of all genes from histology at $n \approx 1{,}000$.
+    \item The numbers cannot be compared directly. Modality, sample size, gene set and null all differ, and every difference favours HE2RNA. The fairest common ground is the per-gene $r$ distribution: ours has a mean of 0.235 on high-variance genes and 0.13 genome-wide. The HE2RNA text gives no mean $r$ for lung, only the violin plot in its Fig.~2a, so this comparison needs that figure or the supplementary tables.
+    \item Imaging adds only \textbf{$+0.017$ in $r$} beyond clinical variables (model 3 vs.\ model 1). Most of our predictive signal comes from histology, smoking and the other clinical variables, not from the CT.
+\end{itemize}
 
 
 \section{Conclusion}
@@ -522,14 +689,14 @@ PCG was used over the validation set for comparing performance between epochs, w
 
 
 
-% \printbibliography[title={References}]
+\printbibliography[title={References}]
 
 
 \section{Appendix}
 
 \subsection{Python package versions}\label{python-package-versions}
 
-absl-py==2.5.0, alembic==1.20.0, asttokens==3.0.2, astunparse==1.6.3, certifi==2026.7.22, charset-normalizer==3.5.2, cloudpickle==3.1.2, colorlog==6.12.0, comm==0.2.3, contourpy==1.3.3, cuda-bindings==13.3.1, cuda-pathfinder==1.8.1, cuda-toolkit==13.0.3.0, cycler==0.12.1, cython==3.3.0, debugpy==1.8.22, docopt==0.6.2, einops==0.8.2, executing==2.2.1, filelock==3.32.6, flatbuffers==25.12.19, fonttools==4.64.0, fsspec==2026.7.0, gast==0.7.0, google-pasta==0.2.0, grpcio==1.83.1, h5py==3.14.0, highdicom==0.28.1, idna==3.20, iniconfig==2.3.1, ipykernel==7.3.0, ipython==9.17.1, ipython-pygments-lexers==1.1.1, ipywidgets==8.1.9, jedi==0.20.0, jinja2==3.1.6, joblib==1.6.0, jupyter-client==8.10.0, jupyter-core==5.9.1, jupyterlab-widgets==3.0.17, keras==3.15.1, kiwisolver==1.5.1, libclang==18.1.1, mako==1.4.3, markdown==3.10.3, markdown-it-py==4.2.0, markupsafe==3.0.3, matplotlib==3.11.1, matplotlib-inline==0.2.2, mdurl==0.1.2, ml-dtypes==0.6.0, mpmath==1.3.0, namex==0.1.0, narwhals==2.26.0, nest-asyncio2==1.7.3, networkx==3.6.1, numpy==2.4.6, nvidia-cublas==13.1.1.3, nvidia-cublas-cu12==12.4.5.8, nvidia-cuda-cupti==13.0.85, nvidia-cuda-cupti-cu12==12.4.127, nvidia-cuda-nvrtc==13.0.88, nvidia-cuda-nvrtc-cu12==12.4.127, nvidia-cuda-runtime==13.0.96, nvidia-cuda-runtime-cu12==12.4.127, nvidia-cudnn-cu12==9.1.0.70, nvidia-cudnn-cu13==9.24.0.43, nvidia-cufft==12.0.0.61, nvidia-cufft-cu12==11.2.1.3, nvidia-cufile==1.15.1.6, nvidia-curand==10.4.0.35, nvidia-curand-cu12==10.3.5.147, nvidia-cusolver==12.0.4.66, nvidia-cusolver-cu12==11.6.1.9, nvidia-cusparse==12.6.3.3, nvidia-cusparse-cu12==12.3.1.170, nvidia-cusparselt-cu12==0.6.2, nvidia-cusparselt-cu13==0.8.1, nvidia-nccl-cu12==2.21.5, nvidia-nccl-cu13==2.30.7, nvidia-nvjitlink==13.3.33, nvidia-nvjitlink-cu12==12.4.127, nvidia-nvshmem-cu13==3.4.5, nvidia-nvtx==13.0.85, nvidia-nvtx-cu12==12.4.127, opt-einsum==3.4.0, optree==0.20.0, optuna==5.0.0, packaging==26.3, pandas==3.0.5, parso==0.8.7, patsy==1.0.3, pexpect==4.9.0, pillow==12.3.0, pip==26.2.1, platformdirs==4.12.0, pluggy==1.6.0, prompt-toolkit==3.0.53, protobuf==7.36.1, psutil==7.2.2, ptyprocess==0.7.0, pure-eval==0.2.4, pydicom==3.0.2, pygments==2.21.0, pyjpegls==1.5.1, pykwalify==1.8.0, pyparsing==3.3.2, pyradiomics==3.0.1, pytest==9.1.1, python-dateutil==2.9.0.post0, pywavelets==1.9.0, pyyaml==6.0.3, pyzmq==27.2.0, requests==2.34.2, rich==15.0.0, ruamel-yaml==0.19.1, scikit-learn==1.9.0, scipy==1.17.1, seaborn==0.13.2, setuptools==84.0.0, simpleitk==2.5.6, six==1.17.0, sqlalchemy==2.1.4, stack-data==0.6.3, statsmodels==0.14.6, sympy==1.13.1, tensorboard==2.21.0, tensorboard-data-server==0.7.2, tensorflow==2.21.0, termcolor==3.3.0, threadpoolctl==3.6.0, torch==2.6.0+cu124, torchaudio==2.6.0+cu124, torchvision==0.21.0+cu124, tornado==6.5.10, tqdm==4.70.0, traitlets==5.16.1, triton==3.2.0, typing-extensions==4.16.0, urllib3==2.8.0, wcwidth==0.9.1, werkzeug==3.1.8, wheel==0.48.0, widgetsnbextension==4.0.16, wrapt==2.5.0
+{\raggedright absl-py==2.5.0, alembic==1.20.0, asttokens==3.0.2, astunparse==1.6.3, certifi==2026.7.22, charset-normalizer==3.5.2, cloudpickle==3.1.2, colorlog==6.12.0, comm==0.2.3, contourpy==1.3.3, cuda-bindings==13.3.1, cuda-pathfinder==1.8.1, cuda-toolkit==13.0.3.0, cycler==0.12.1, cython==3.3.0, debugpy==1.8.22, docopt==0.6.2, einops==0.8.2, executing==2.2.1, filelock==3.32.6, flatbuffers==25.12.19, fonttools==4.64.0, fsspec==2026.7.0, gast==0.7.0, google-pasta==0.2.0, grpcio==1.83.1, h5py==3.14.0, highdicom==0.28.1, idna==3.20, iniconfig==2.3.1, ipykernel==7.3.0, ipython==9.17.1, ipython-pygments-lexers==1.1.1, ipywidgets==8.1.9, jedi==0.20.0, jinja2==3.1.6, joblib==1.6.0, jupyter-client==8.10.0, jupyter-core==5.9.1, jupyterlab-widgets==3.0.17, keras==3.15.1, kiwisolver==1.5.1, libclang==18.1.1, mako==1.4.3, markdown==3.10.3, markdown-it-py==4.2.0, markupsafe==3.0.3, matplotlib==3.11.1, matplotlib-inline==0.2.2, mdurl==0.1.2, ml-dtypes==0.6.0, mpmath==1.3.0, namex==0.1.0, narwhals==2.26.0, nest-asyncio2==1.7.3, networkx==3.6.1, numpy==2.4.6, nvidia-cublas==13.1.1.3, nvidia-cublas-cu12==12.4.5.8, nvidia-cuda-cupti==13.0.85, nvidia-cuda-cupti-cu12==12.4.127, nvidia-cuda-nvrtc==13.0.88, nvidia-cuda-nvrtc-cu12==12.4.127, nvidia-cuda-runtime==13.0.96, nvidia-cuda-runtime-cu12==12.4.127, nvidia-cudnn-cu12==9.1.0.70, nvidia-cudnn-cu13==9.24.0.43, nvidia-cufft==12.0.0.61, nvidia-cufft-cu12==11.2.1.3, nvidia-cufile==1.15.1.6, nvidia-curand==10.4.0.35, nvidia-curand-cu12==10.3.5.147, nvidia-cusolver==12.0.4.66, nvidia-cusolver-cu12==11.6.1.9, nvidia-cusparse==12.6.3.3, nvidia-cusparse-cu12==12.3.1.170, nvidia-cusparselt-cu12==0.6.2, nvidia-cusparselt-cu13==0.8.1, nvidia-nccl-cu12==2.21.5, nvidia-nccl-cu13==2.30.7, nvidia-nvjitlink==13.3.33, nvidia-nvjitlink-cu12==12.4.127, nvidia-nvshmem-cu13==3.4.5, nvidia-nvtx==13.0.85, nvidia-nvtx-cu12==12.4.127, opt-einsum==3.4.0, optree==0.20.0, optuna==5.0.0, packaging==26.3, pandas==3.0.5, parso==0.8.7, patsy==1.0.3, pexpect==4.9.0, pillow==12.3.0, pip==26.2.1, platformdirs==4.12.0, pluggy==1.6.0, prompt-toolkit==3.0.53, protobuf==7.36.1, psutil==7.2.2, ptyprocess==0.7.0, pure-eval==0.2.4, pydicom==3.0.2, pygments==2.21.0, pyjpegls==1.5.1, pykwalify==1.8.0, pyparsing==3.3.2, pyradiomics==3.0.1, pytest==9.1.1, python-dateutil==2.9.0.post0, pywavelets==1.9.0, pyyaml==6.0.3, pyzmq==27.2.0, requests==2.34.2, rich==15.0.0, ruamel-yaml==0.19.1, scikit-learn==1.9.0, scipy==1.17.1, seaborn==0.13.2, setuptools==84.0.0, simpleitk==2.5.6, six==1.17.0, sqlalchemy==2.1.4, stack-data==0.6.3, statsmodels==0.14.6, sympy==1.13.1, tensorboard==2.21.0, tensorboard-data-server==0.7.2, tensorflow==2.21.0, termcolor==3.3.0, threadpoolctl==3.6.0, torch==2.6.0+cu124, torchaudio==2.6.0+cu124, torchvision==0.21.0+cu124, tornado==6.5.10, tqdm==4.70.0, traitlets==5.16.1, triton==3.2.0, typing-extensions==4.16.0, urllib3==2.8.0, wcwidth==0.9.1, werkzeug==3.1.8, wheel==0.48.0, widgetsnbextension==4.0.16, wrapt==2.5.0\par}
 
 
 

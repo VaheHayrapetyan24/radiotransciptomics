@@ -1,0 +1,24 @@
+{
+    // LaTeX Workshop: keep only the PDF (and SyncTeX index) next to the .tex;
+    // everything else (aux, log, bbl, bcf, fls, ...) goes into ./build/.
+    "latex-workshop.latex.outDir": "%DIR%",
+    "latex-workshop.latex.auxDir": "%DIR%/build",
+    "latex-workshop.latex.recipe.default": "latexmk",
+    "latex-workshop.latex.autoBuild.run": "onSave",
+    "latex-workshop.latex.autoClean.run": "onFailed",
+
+    // Split view: PDF opens in a tab in the editor group to the right of the .tex.
+    "latex-workshop.view.pdf.viewer": "tab",
+    "latex-workshop.view.pdf.tab.editorGroup": "right",
+    "latex-workshop.view.pdf.zoom": "page-width",
+    // After each build, scroll the PDF to where the cursor is in the .tex.
+    "latex-workshop.synctex.afterBuild.enabled": true,
+    // Ctrl+click in the PDF jumps to the matching .tex line.
+    "latex-workshop.view.pdf.internal.synctex.keybinding": "ctrl-click",
+
+    // Hide the build folder and SyncTeX file from the explorer.
+    "files.exclude": {
+        "**/paper/build": true,
+        "**/paper/*.synctex.gz": true
+    }
+}
