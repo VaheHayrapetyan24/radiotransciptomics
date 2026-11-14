@@ -7,7 +7,6 @@
 # Run: uv run train.py --config configs/examples/residual_lowrank_imaging.yaml
 
 project:
-  name: radiogenomics_transformer
   seed: 42
   device: cuda
 data:
@@ -262,7 +261,6 @@ training:
   checkpoint_dir: checkpoints
   log_dir: logs
 evaluation:
-  n_permutations: 400000
   n_permutations_pooled: 400000
   permutation_device: auto
   permutation_stop_exceed: 20
@@ -277,7 +275,6 @@ gene_pretraining:
 residual:
   enabled: true
   feature_set: clinical
-  axes: tcga
   pca_components: 20
   inner_folds: 5
   tcga_path: data/tcga_lung/tcga_lung_fpkm.npz

@@ -1,6 +1,6 @@
 # Clinical offset + low-rank head, small preset, frozen FMCIB features as the CT token.
 # Best so far. Ablation step 4 (run_1794508104): gain +0.017 (95% CI +0.002 to +0.034).
-# Needs data/fmcib_features.csv (preprocessing/precompute_fmcib.py).
+# Needs data/fmcib_features.csv (scripts/preprocessing/precompute_fmcib.py).
 #
 # Generated from configs/config.yaml (see it for comments on every key).
 # Changed: residual.enabled=True, residual.network_inputs=imaging, model.head=lowrank, model.d_model=64, model.nhead=4, model.dim_feedforward=128, tokenizer.projection=linear, training.weight_decay=0.01, training.batch_size=32, training.drop_last=False, imaging.encoder=fmcib
@@ -8,7 +8,6 @@
 # Run: uv run train.py --config configs/examples/residual_lowrank_small_fmcib.yaml
 
 project:
-  name: radiogenomics_transformer
   seed: 42
   device: cuda
 data:
@@ -263,7 +262,6 @@ training:
   checkpoint_dir: checkpoints
   log_dir: logs
 evaluation:
-  n_permutations: 2200000
   n_permutations_pooled: 2200000
   permutation_device: auto
   permutation_stop_exceed: 20
@@ -278,7 +276,6 @@ gene_pretraining:
 residual:
   enabled: true
   feature_set: clinical
-  axes: tcga
   pca_components: 20
   inner_folds: 5
   tcga_path: data/tcga_lung/tcga_lung_fpkm.npz

@@ -56,26 +56,27 @@ CT tokens [+ image token] ─► encoder ─► LatentBridge (K learned queries,
 ### Run
 
 ```bash
-python preprocessing/prepare_tcga_rnaseq.py --download   # ~310 MB → data/tcga_raw, writes data/tcga_lung/tcga_lung_fpkm.npz
-python pretrain_gene_decoder.py                           # → pretrained_models/gene_decoder_tcga_lung.pt
+uv run python -m scripts.preprocessing.prepare_tcga_rnaseq --download   # ~310 MB → data/tcga_raw, writes data/tcga_lung/tcga_lung_fpkm.npz
+uv run python -m scripts.pretrain_gene_decoder                           # → pretrained_models/gene_decoder_tcga_lung.pt
 # then in configs/config.yaml: gene_pretraining.checkpoint: "pretrained_models/gene_decoder_tcga_lung.pt"
-python train.py
+uv run python train.py
 ```
 
 After changing `model.d_model`, `nhead`, `num_decoder_layers` or `dim_feedforward`, re-run the pretraining; the loader refuses a mismatched checkpoint.
 
 ### Files
 
+(Paths as of the 2026-11-13 refactor; see README.md for the layout.)
+
 - `models/gene_decoder.py`: `GeneDecoder`, `RNAEncoder`, `LatentBridge`, `compute_latent_targets`
-- `preprocessing/prepare_tcga_rnaseq.py`: download and harmonise TCGA
-- `utils/tcga.py`: load the harmonised TCGA matrix (shared with `baseline.py`)
-- `pretrain_gene_decoder.py`: Stage A
-- Changes for Stage B:
+- `scripts/preprocessing/prepare_tcga_rnaseq.py`: download and harmonise TCGA
+- `utils/data/tcga.py`: load the harmonised TCGA matrix (shared with `scripts/baseline.py`)
+- `scripts/pretrain_gene_decoder.py`: Stage A
+- Stage B:
   - `models/radiogenomics_transformer.py`: bridge, loading by gene name
-  - `utils/data_utils.py`: vocabulary restriction, latent targets
-  - `utils/losses.py`: alignment term
-  - `utils/trainer.py`: decoder learning-rate group
-  - `train.py`
+  - `utils/data/preprocessing.py`: vocabulary restriction; `utils/experiment.py`: latent targets
+  - `utils/training/losses.py`: alignment term
+  - `utils/training/trainer.py`: decoder learning-rate group
   - `configs/config.yaml → gene_pretraining`
 
 ### Caveats
@@ -84,7 +85,7 @@ After changing `model.d_model`, `nhead`, `num_decoder_layers` or `dim_feedforwar
 - In GSE103584, per-patient column sums range from 4×10⁵ to 4×10⁹, with a maximum value of 2.2×10⁹. A few samples look badly scaled or contain outlier values. Check this before trusting any gene-level result.
 - The comparison that matters is with vs without pretraining, on the same folds, using the pooled permutation test. See "Baselines" below.
 
-## Baselines (`baseline.py`)
+## Baselines (`scripts/baseline.py`)
 
 These use the same folds, HVG selection (including `restrict_hvg_to_vocab`), scaling and pooled permutation test as `train.py`. They use tabular features only, with no CT patches.
 
@@ -103,9 +104,9 @@ These use the same folds, HVG selection (including `restrict_hvg_to_vocab`), sca
 | `all` | Every feature column. |
 
 ```bash
-python baseline.py --models ridge pls tcga_pca gse_pca                 # tokenizer features
-python baseline.py --feature-set clinical --models ridge tcga_pca gse_pca
-python baseline.py --feature-set imaging  --models ridge tcga_pca gse_pca
+uv run python -m scripts.baseline --models ridge pls tcga_pca gse_pca                 # tokenizer features
+uv run python -m scripts.baseline --feature-set clinical --models ridge tcga_pca gse_pca
+uv run python -m scripts.baseline --feature-set imaging  --models ridge tcga_pca gse_pca
 ```
 
 Each run writes `outputs/baseline_<feature-set>_<ts>/comparison.csv`.
@@ -153,7 +154,7 @@ What this shows:
 - The full transformer is statistically indistinguishable from the clinical-only linear model. There is **no evidence yet that CT adds information beyond clinical/pathology variables**.
 - Possible next steps:
   - Give the transformer a linear clinical shortcut (predict the residual after the clinical low-rank model), then test whether CT explains the residual.
-  - Run the imaging-shuffle control (`shuffle_patch_map` in `train.py`).
+  - Run the imaging-shuffle control (`imaging.shuffle_control`, `utils/data/controls.py`).
 
 ### Re-run at 2,000 HVGs (2026-11-12)
 
@@ -191,16 +192,15 @@ What this shows: the transformer handles the noisy imaging columns much better t
   - `residual_gain_per_gene.csv`
   - `fold_*/offset_predictions.csv`
 
-**Config:** `enabled`, `feature_set` (clinical), `axes` (`tcga` | `gse`), `pca_components` (20), `inner_folds` (5), `tcga_path`, `n_bootstrap` (2000).
+**Config:** `enabled`, `feature_set` (clinical), `pca_components` (20), `inner_folds` (5), `tcga_path`, `n_bootstrap` (2000). (The `axes: gse` option was removed in the 2026-11-13 refactor; the axes are always TCGA's.)
 
-**Files:**
+**Files** (paths as of the 2026-11-13 refactor):
 
-- `utils/lowrank.py`: `LowRankRidge`, `TCGAAxes`, `feature_idx` and `clinical_offsets`. Moved out of `baseline.py`, which now imports them.
-- `train.py`: `make_offset_fn`, `residual_gain`.
-- `utils/data_utils.py`: `offsets` / `offset_fn`.
-- `utils/runner.py`, `utils/attention_analysis.py`: add the offset to the prediction.
+- `utils/residual.py`: `LowRankRidge`, `feature_idx`, `clinical_offsets`, `make_fold_axes_fn` (formerly `train.make_offset_fn`), `residual_gain`. `TCGAAxes` is in `utils/data/tcga.py`.
+- `utils/data/datasets.py`: `offsets` / `fold_axes_fn`.
+- `utils/training/engine.py`, `utils/evaluation/attention.py`: add the offset to the prediction.
 
-**Run:** set `residual.enabled: true` and run `python train.py`.
+**Run:** set `residual.enabled: true` and run `uv run python train.py`.
 
 ### First result (2026-11-12, `outputs/run_1794489791`)
 
@@ -281,7 +281,7 @@ What this shows:
 tokens ─► encoder ─► mean over tokens ─► LayerNorm ─► Linear(d, k) ─► scores s ─► (s ⊙ scale) @ W ─► genes
 ```
 
-- W (k × G) are the **fixed** gene axes that the clinical offset uses: `residual.axes` (`tcga` | `gse`), `residual.pca_components` (20), `residual.tcga_path`. These keys are read even when `residual.enabled` is false.
+- W (k × G) are the **fixed** TCGA gene axes that the clinical offset uses: `residual.pca_components` (20), `residual.tcga_path`. These keys are read even when `residual.enabled` is false.
 - `scale` is the train-set standard deviation of the target's scores on each axis (of target − offset in residual mode), so the linear layer works with unit-scale outputs.
 - In residual mode the linear layer is zero-initialised: offset + network starts at the offset, as with the gate.
 - It replaces the gene queries (G × d), the decoder and the latent bridge. It is the non-linear counterpart of the `tcga_pca` baseline: same axes, a transformer instead of ridge for the map from tokens to scores [1, 2].
@@ -315,7 +315,7 @@ Trainable parameters (2,000 HVGs, imaging-only network inputs, CT patch):
 
 **How:**
 
-- **Crops** (`preprocessing/precompute_fmcib.py`, step 1): a 50 mm cube at 1 mm isotropic spacing around the centroid of the segmentation mask, (z, y, x) order, scaled (HU + 1024) / 3072, air outside the scan. This is FMCIB's own preprocessing; the absolute tumour size is kept.
+- **Crops** (`scripts/preprocessing/precompute_fmcib.py`, step 1): a 50 mm cube at 1 mm isotropic spacing around the centroid of the segmentation mask, (z, y, x) order, scaled (HU + 1024) / 3072, air outside the scan. This is FMCIB's own preprocessing; the absolute tumour size is kept.
   - Done: `data/fmcib_crops/` holds 117 crops, one for every patient in the modelling set. All seeds come from masks (69 3D Slicer, 48 ePAD); `seeds.csv` lists them.
   - The DICOM folders are packed in `R01-xxx.zip`. The script unpacks one patient's CT series and mask at a time into a temporary folder.
 - **Features** (step 2): the network is rebuilt with `monai` exactly as the FMCIB package builds it, and the published weights are loaded with a check that every parameter is found.
@@ -323,7 +323,7 @@ Trainable parameters (2,000 HVGs, imaging-only network inputs, CT patch):
   - The FMCIB package itself is not used: installing it would downgrade numpy, pandas, scipy and pydicom in this environment.
   - Done: `data/fmcib_features.csv`, 117 patients × 4096. All 322 weight tensors were found in the checkpoint. No unit is constant, and 16 components explain about 80% of the variance.
   - Plausibility check: the first component correlates with log tumour volume (|r| = 0.74) and with the maximum 3D diameter (0.73), so the features do carry the size that the 64³ patch removes.
-- **In the model:** per fold, the features are z-scored and reduced to `imaging.fmcib_pca` (16) principal components, both fitted on the train patients (`utils/fmcib.py`). The components are appended to the feature matrix and form one token group, `ct_fmcib`. No CT patches are loaded.
+- **In the model:** per fold, the features are z-scored and reduced to `imaging.fmcib_pca` (16) principal components, both fitted on the train patients (`utils/data/fmcib.py`). The components are appended to the feature matrix and form one token group, `ct_fmcib`. No CT patches are loaded.
 - `imaging.shuffle_control` deranges the FMCIB features together with the other imaging columns.
 
 **Caveat:** a tumour larger than 50 mm fills the whole crop (seen for R01-054 and R01-112), so its outline is not visible to FMCIB.
@@ -331,21 +331,21 @@ Trainable parameters (2,000 HVGs, imaging-only network inputs, CT patch):
 ### Run
 
 ```bash
-uv run python preprocessing/precompute_fmcib.py --crops-only   # crops only
-uv run python preprocessing/precompute_fmcib.py --download     # crops, weights, features (all done once)
+uv run python -m scripts.preprocessing.precompute_fmcib --crops-only   # crops only
+uv run python -m scripts.preprocessing.precompute_fmcib --download     # crops, weights, features (all done once)
 ```
 
-Ablation ladder in residual mode with imaging-only network inputs, each step with its shuffled twin (`config_sweep.py` runs one training per combination):
+Ablation ladder in residual mode with imaging-only network inputs, each step with its shuffled twin (`scripts/config_sweep.py` runs one training per combination):
 
 ```bash
 BASE="--set residual.enabled=true --set residual.network_inputs=imaging --set imaging.shuffle_control=false,true"
 SMALL="--set model.d_model=64 --set model.nhead=4 --set model.dim_feedforward=128 --set tokenizer.projection=linear --set training.weight_decay=0.01 --set training.batch_size=32 --set training.drop_last=false"
 
-uv run python config_sweep.py $BASE                                   # step 1a: alignment loss off
-uv run python config_sweep.py $BASE --set model.residual_gate=true    # step 1b: + gate
-uv run python config_sweep.py $BASE --set model.head=lowrank          # step 2
-uv run python config_sweep.py $BASE --set model.head=lowrank $SMALL   # step 3
-uv run python config_sweep.py $BASE --set model.head=lowrank $SMALL --set imaging.encoder=fmcib   # step 4
+uv run python -m scripts.config_sweep $BASE                                   # step 1a: alignment loss off
+uv run python -m scripts.config_sweep $BASE --set model.residual_gate=true    # step 1b: + gate
+uv run python -m scripts.config_sweep $BASE --set model.head=lowrank          # step 2
+uv run python -m scripts.config_sweep $BASE --set model.head=lowrank $SMALL   # step 3
+uv run python -m scripts.config_sweep $BASE --set model.head=lowrank $SMALL --set imaging.encoder=fmcib   # step 4
 ```
 
 Read each pair from `residual_gain.txt`: the real run counts only for what it gains over its shuffled twin.
@@ -387,7 +387,7 @@ Non-residual check: the low-rank head (small preset) on clinical inputs only, wi
 
 Step 4 is called a transformer, but its only attention is one encoder layer over 11 tokens. This test compares it with three simpler models. All four use the same folds, seed 42, inputs, clinical offset and low-rank head on the 20 TCGA axes. The inputs are the 161 columns of the 10 imaging groups plus the 16 per-fold FMCIB PCs. The networks keep step 4's training: 150 epochs, learning rate 5e-5, weight decay 0.01, batch size 32. Nothing was tuned on the test folds.
 
-- **Linear:** low-rank ridge (`utils/lowrank.LowRankRidge`) from the same scaled columns onto the same axes, predicting target − offset. Alpha is chosen per axis by leave-one-out on the train patients only. On the default grid (1e-2 to 1e5), most axes chose 1e5, the top of the grid. The run reported here uses a grid up to 1e8; the clinical offset keeps the default grid. That default-grid run (`run_1794573629`) gave a gain of −0.012 (−0.035, +0.013). Script: the scratchpad `ridge_residual.py`, which replaces only `run_fold` in `train.py`.
+- **Linear:** low-rank ridge (`utils/residual.LowRankRidge`) from the same scaled columns onto the same axes, predicting target − offset. Alpha is chosen per axis by leave-one-out on the train patients only. On the default grid (1e-2 to 1e5), most axes chose 1e5, the top of the grid. The run reported here uses a grid up to 1e8; the clinical offset keeps the default grid. That default-grid run (`run_1794573629`) gave a gain of −0.012 (−0.035, +0.013). Script: the scratchpad `ridge_residual.py`, which replaces only `run_fold` in `train.py`.
 - **No attention** (`model.mixer: none`, or equivalently `model.num_encoder_layers: 0`): token projections (Linear → LayerNorm per group) → mean over tokens → low-rank head. 14.5k parameters.
 - **MLP** (`model.mixer: mlp`, `model.mlp_hidden: 206`): the same 161 columns, concatenated → Linear(161, 206) → GELU → Dropout → Linear(206, 64) → low-rank head. 48.0k parameters, against 48.1k for step 4.
 
@@ -409,12 +409,12 @@ The default `model.mixer: transformer` leaves every existing config unchanged. C
 
 ### Which tokens and axes carry the gain (occlusion, `run_1794508104`)
 
-The low-rank head has no gene→token attention, so `lowrank_attribution.py` occludes instead. For each fold, each token group of the **test** patients is replaced by its train-set mean, and the trained model is re-run without retraining. The change in the 20 standardised scores maps exactly to genes through the fixed axes, (Δs ⊙ scale) @ W. The script also sets one score at a time to 0 to see which axes carry the gain.
+The low-rank head has no gene→token attention, so `scripts/lowrank_attribution.py` occludes instead. For each fold, each token group of the **test** patients is replaced by its train-set mean, and the trained model is re-run without retraining. The change in the 20 standardised scores maps exactly to genes through the fixed axes, (Δs ⊙ scale) @ W. The script also sets one score at a time to 0 to see which axes carry the gain.
 
 Checks: the reproduced predictions match the saved ones to within 6e-7, and the full-model gain matches `residual_gain.txt` (+0.0172). Gains are pooled on the expression scale, like `residual_gain.txt`. The CIs come from 2,000 paired patient bootstraps.
 
 ```bash
-uv run python lowrank_attribution.py outputs/run_1794508104   # → outputs/run_1794508104/attribution/
+uv run python -m scripts.lowrank_attribution outputs/run_1794508104   # → outputs/run_1794508104/attribution/
 ```
 
 The network sees 11 tokens. These are the semantic CT groups (`nodule_location`, `nodule_morphology`, `associated_findings`, `internal_emphysema`), the six PyRadiomics groups and `ct_fmcib`. The clinical groups are off (`network_inputs: imaging`).
@@ -459,10 +459,11 @@ The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1�
 | `residual_lowrank_small_patch.yaml` | offset + low-rank head, small preset, 64³ patch (step 3) |
 | `residual_lowrank_small_fmcib.yaml` | offset + low-rank head, small preset, FMCIB token (step 4, best) |
 | `lowrank_small_clinical.yaml` | no offset: low-rank head, small preset, clinical tokens only (r 0.184) |
+| `mlp.yaml` | offset + low-rank head, small preset, FMCIB, all genes, tokens + attention replaced by an MLP (`model.mixer: mlp`, see "Does the attention matter?") |
 
 ### Number of TCGA axes k (2026-11-13)
 
-`residual.pca_components: 20` was inherited from the `baseline.py` default and had never been tested.
+`residual.pca_components: 20` was inherited from the `scripts/baseline.py` default and had never been tested.
 
 - **Scree on TCGA alone** (1,017 patients, each fold's 2,000 genes, z-scored as in `TCGAAxes`): there is no sharp elbow. Cumulative variance is 43% at 5 axes, 53% at 10, 62% at 20, 67% at 30 and 80% at 100. The broken-stick rule keeps 30–32 axes. A knee detector gives 12, 20 or 32 depending on its window (50, 100 or 200 components), so TCGA alone does not pick k.
 - **Nested CV on the clinical `tcga_pca` ridge (the offset).** For each outer fold, k ∈ {5, 10, 15, 20, 25, 30, 40, 50} was chosen by 3 × 5-fold inner CV on the outer-train patients only. Gene selection and scaling were done once per outer fold.
@@ -491,13 +492,15 @@ The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1�
 
 ### Files
 
-- `models/radiogenomics_transformer.py`: low-rank head, residual gate, image adapter
-- `utils/tokenizer.py`: `projection`
-- `utils/trainer.py`: learning-rate group of the gate
-- `utils/data_utils.py`: `drop_last`; the gene axes are passed to the model through `meta`
-- `utils/fmcib.py`: load the features, per-fold PCA
-- `preprocessing/precompute_fmcib.py`: crops and features
-- `train.py`: `make_offset_fn` now also returns the gene axes and the score scale
+(Paths as of the 2026-11-13 refactor.)
+
+- `models/radiogenomics_transformer.py`: low-rank head, residual gate, image adapter, `model.mixer`
+- `models/tokenizer.py`: `projection`
+- `utils/training/trainer.py`: learning-rate group of the gate
+- `utils/data/datasets.py`: `drop_last`; the gene axes are passed to the model through `meta`
+- `utils/data/fmcib.py`: load the features, per-fold PCA
+- `scripts/preprocessing/precompute_fmcib.py`: crops and features
+- `utils/residual.py`: `make_fold_axes_fn` returns the gene axes, the offsets and the score scale
 
 ### Datasets
 

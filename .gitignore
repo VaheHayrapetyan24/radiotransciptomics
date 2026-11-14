@@ -3,5 +3,5 @@
 __pycache__/
 sweep_configs/**
 data/*
-# FMCIB weights (738 MB, from Zenodo; see preprocessing/precompute_fmcib.py)
+# FMCIB weights (738 MB, from Zenodo; see scripts/preprocessing/precompute_fmcib.py)
 pretrained_models/fmcib/

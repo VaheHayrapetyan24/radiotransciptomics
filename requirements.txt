@@ -23,11 +23,11 @@ pyradiomics>=3.0.1
 # GEOparse>=2.0.3
 # h5py>=3.9.0
 
-# Required for CT imaging pipeline (python precompute_patches.py)
+# Required for CT imaging pipeline (uv run python -m scripts.preprocessing.precompute_patches)
 # Uncomment when ready to use imaging data:
 pydicom>=2.4.0
 statsmodels==0.14.6
 
-# FMCIB features (python preprocessing/precompute_fmcib.py). Install it by hand and
+# FMCIB features (scripts/preprocessing/precompute_fmcib.py). Install it by hand and
 # without dependencies; a plain install would replace torch:
 #   uv pip install --no-deps "monai==1.4.0"

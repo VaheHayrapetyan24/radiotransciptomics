@@ -1,9 +1,7 @@
 """
-gene_decoder.py
-─────────────────────────────────────────────────────────────────────────────
 The gene side of the RadiogenomicsTransformer, as standalone modules so it can
-be pretrained on external RNA-seq (TCGA) and then loaded into the full model.
-See FEATURES.md.
+be pretrained on external RNA-seq (TCGA, scripts/pretrain_gene_decoder.py) and then
+loaded into the full model. See FEATURES.md.
 
   DecoderLayerWithAttention  pre-LN decoder layer that returns cross-attention
   decode_genes               gene queries → decoder layers → norm → head
@@ -16,10 +14,13 @@ See FEATURES.md.
                              alignment targets
   LatentBridge               K learned queries cross-attend to the CT memory
                              → K latent tokens in the same space as RNAEncoder
+  compute_latent_targets     frozen RNAEncoder latents of the train patients
+                             (targets of the alignment loss)
 """
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -63,20 +64,20 @@ class DecoderLayerWithAttention(nn.Module):
         need_weights: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Returns (B, G, d_model) and, if ``need_weights``, (B, G, T) cross-attention."""
-        x = self.norm1(tgt)
-        tgt = tgt + self.drop1(self.self_attn(x, x, x, need_weights=False)[0])
+        normed_tgt = self.norm1(tgt)
+        tgt = tgt + self.drop1(self.self_attn(normed_tgt, normed_tgt, normed_tgt, need_weights=False)[0])
 
-        x = self.norm2(tgt)
-        attn_out, attn_w = self.cross_attn(
-            x, memory, memory,
+        normed_tgt = self.norm2(tgt)
+        cross_attn_out, cross_attn_weights = self.cross_attn(
+            normed_tgt, memory, memory,
             key_padding_mask=memory_key_padding_mask,
             need_weights=need_weights,
             average_attn_weights=True,
         )
-        tgt = tgt + self.drop2(attn_out)
+        tgt = tgt + self.drop2(cross_attn_out)
 
         tgt = tgt + self.drop3(self.ff(self.norm3(tgt)))
-        return tgt, attn_w
+        return tgt, cross_attn_weights
 
 
 def make_decoder_parts(n_genes: int, d_model: int, nhead: int, num_decoder_layers: int,
@@ -95,10 +96,10 @@ def make_decoder_parts(n_genes: int, d_model: int, nhead: int, num_decoder_layer
         nn.Dropout(dropout),
         nn.Linear(d_model // 2, 1),
     )
-    for m in output_head.modules():
-        if isinstance(m, nn.Linear):
-            nn.init.xavier_uniform_(m.weight)
-            nn.init.zeros_(m.bias)
+    for module in output_head.modules():
+        if isinstance(module, nn.Linear):
+            nn.init.xavier_uniform_(module.weight)
+            nn.init.zeros_(module.bias)
     return gene_queries, decoder_layers, decoder_norm, output_head
 
 
@@ -113,14 +114,14 @@ def decode_genes(gene_queries: nn.Embedding, decoder_layers: nn.ModuleList,
                is valid.
     Returns predictions (B, G') and a list of per-layer (B, G', T) attention maps.
     """
-    q = gene_queries.weight if gene_idx is None else gene_queries(gene_idx)
-    tgt = q.unsqueeze(0).expand(memory.size(0), -1, -1)
-    attn_maps = []
+    query_embeddings = gene_queries.weight if gene_idx is None else gene_queries(gene_idx)
+    tgt = query_embeddings.unsqueeze(0).expand(memory.size(0), -1, -1)
+    attention_maps = []
     for layer in decoder_layers:
-        tgt, w = layer(tgt, memory, need_weights=return_attention)
+        tgt, cross_attn_weights = layer(tgt, memory, need_weights=return_attention)
         if return_attention:
-            attn_maps.append(w)
-    return output_head(decoder_norm(tgt)).squeeze(-1), attn_maps
+            attention_maps.append(cross_attn_weights)
+    return output_head(decoder_norm(tgt)).squeeze(-1), attention_maps
 
 
 class GeneDecoder(nn.Module):
@@ -161,13 +162,13 @@ class RNAEncoder(nn.Module):
         nn.init.trunc_normal_(self.latent_pos, std=0.02)
         self.norm = nn.LayerNorm(d_model)
 
-    def forward(self, x: torch.Tensor, keep: torch.Tensor | None = None) -> torch.Tensor:
+    def forward(self, expression: torch.Tensor, keep: torch.Tensor | None = None) -> torch.Tensor:
         if keep is None:
-            keep = torch.ones_like(x)
-        keep = keep.to(x.dtype)
-        h = self.net(torch.cat([x * keep, keep], dim=-1))
-        h = h.view(x.size(0), self.n_latents, self.d_model) + self.latent_pos
-        return self.norm(h)
+            keep = torch.ones_like(expression)
+        keep = keep.to(expression.dtype)
+        latents = self.net(torch.cat([expression * keep, keep], dim=-1))
+        latents = latents.view(expression.size(0), self.n_latents, self.d_model) + self.latent_pos
+        return self.norm(latents)
 
 
 class LatentBridge(nn.Module):
@@ -194,13 +195,14 @@ class LatentBridge(nn.Module):
 
     def forward(self, memory: torch.Tensor, return_attention: bool = False):
         """Returns (B, K, d) latents and, if requested, (B, K, T) attention (else None)."""
-        q = self.latents.expand(memory.size(0), -1, -1)
-        kv = self.norm_kv(memory)
-        a, w = self.cross_attn(self.norm_q(q), kv, kv, need_weights=return_attention,
-                               average_attn_weights=True)
-        x = q + a
-        x = x + self.ff(self.norm_ff(x))
-        return self.norm_out(x), w
+        queries = self.latents.expand(memory.size(0), -1, -1)
+        normed_memory = self.norm_kv(memory)
+        attn_out, attn_weights = self.cross_attn(self.norm_q(queries), normed_memory, normed_memory,
+                                                 need_weights=return_attention,
+                                                 average_attn_weights=True)
+        latents = queries + attn_out
+        latents = latents + self.ff(self.norm_ff(latents))
+        return self.norm_out(latents), attn_weights
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -208,32 +210,31 @@ class LatentBridge(nn.Module):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @torch.no_grad()
-def compute_latent_targets(ckpt_path: str, rna_arr, gene_names: list[str],
-                           idx_train) -> tuple:
+def compute_latent_targets(checkpoint_path: str, expression: np.ndarray, gene_names: list[str],
+                           idx_train: np.ndarray) -> tuple[np.ndarray, int, int]:
     """
     Frozen pretrained RNAEncoder applied to the TRAIN patients' expression
-    (log scale, NA→0, as loaded by utils.data_utils) → (n_train, K, d) targets
+    (log scale, NA→0, as loaded by utils/data/loading.py) → (n_train, K, d) targets
     for the alignment loss. Each vocabulary gene is standardised with the train
     patients' mean/std (same per-dataset z-scoring as in TCGA pretraining).
     Vocabulary genes missing from ``gene_names`` are fed as masked (flag 0).
     Test/val patients' RNA is never touched.
     Returns (latents, n_vocab_genes_present, vocab_size).
     """
-    import numpy as np
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    arch, vocab = checkpoint["arch"], checkpoint["vocab"]
+    gene_to_col = {gene: col for col, gene in enumerate(gene_names)}
+    present = np.array([gene in gene_to_col for gene in vocab])
+    vocab_expression = np.zeros((len(idx_train), len(vocab)), dtype=np.float64)
+    source_cols = [gene_to_col[gene] for gene in vocab if gene in gene_to_col]
+    vocab_expression[:, present] = expression[np.ix_(idx_train, source_cols)]
+    train_mean = vocab_expression.mean(axis=0)
+    train_std = vocab_expression.std(axis=0, ddof=1)
+    vocab_expression = np.where(present, (vocab_expression - train_mean) / np.maximum(train_std, 1e-6), 0.0)
 
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    arch, vocab = ckpt["arch"], ckpt["vocab"]
-    col = {g: i for i, g in enumerate(gene_names)}
-    present = np.array([g in col for g in vocab])
-    x = np.zeros((len(idx_train), len(vocab)), dtype=np.float64)
-    src = [col[g] for g in vocab if g in col]
-    x[:, present] = rna_arr[np.ix_(idx_train, src)]
-    mu, sd = x.mean(axis=0), x.std(axis=0, ddof=1)
-    x = np.where(present, (x - mu) / np.maximum(sd, 1e-6), 0.0)
-
-    enc = RNAEncoder(len(vocab), arch["d_model"], arch["n_latents"], arch["encoder_hidden"])
-    enc.load_state_dict(ckpt["rna_encoder"])
-    enc.eval()
-    keep = torch.tensor(np.broadcast_to(present, x.shape).copy(), dtype=torch.float32)
-    lat = enc(torch.tensor(x, dtype=torch.float32), keep)
-    return lat.numpy(), int(present.sum()), len(vocab)
+    rna_encoder = RNAEncoder(len(vocab), arch["d_model"], arch["n_latents"], arch["encoder_hidden"])
+    rna_encoder.load_state_dict(checkpoint["rna_encoder"])
+    rna_encoder.eval()
+    keep = torch.tensor(np.broadcast_to(present, vocab_expression.shape).copy(), dtype=torch.float32)
+    latents = rna_encoder(torch.tensor(vocab_expression, dtype=torch.float32), keep)
+    return latents.numpy(), int(present.sum()), len(vocab)

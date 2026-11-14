@@ -3,7 +3,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 project:
-  name: "radiogenomics_transformer"
   seed: 42
   device: "cuda" # "cuda" | "cpu"
 
@@ -337,19 +336,18 @@ training:
     min_delta: 1.0e-5
 
   num_workers: 4 # parallel CPU data loading — set to 0 if you see multiprocessing errors
-  kfold: 5 # K-fold CV: K disjoint test folds, train:val from train_frac:val_frac (test_frac ignored). 1 = single split
+  kfold: 5 # K-fold CV (K >= 2): K disjoint test folds, train:val from train_frac:val_frac (test_frac ignored)
   checkpoint_dir: "checkpoints"
   log_dir: "logs"
 
 # ── Evaluation ────────────────────────────────────────────────────────────────
 evaluation:
-  # Per-gene permutation tests. With K-fold CV the out-of-fold predictions of all
-  # folds are pooled and each gene is tested once on all patients (within-fold
-  # permutations). The smallest attainable p is 1/(1+n), and FDR over G genes needs
-  # the best gene at p ≤ alpha/G (2.5e-5 for 2000 genes); n ≈ 10·G/alpha keeps p-values
-  # near the threshold accurate (≈ ±30%).
-  n_permutations: 400000 # single train/test split only
-  n_permutations_pooled: 400000 # K-fold pooled test
+  # Per-gene permutation test: the out-of-fold predictions of all folds are pooled and
+  # each gene is tested once on all patients (within-fold permutations). The smallest
+  # attainable p is 1/(1+n), and FDR over G genes needs the best gene at p ≤ alpha/G
+  # (2.5e-5 for 2000 genes); n ≈ 10·G/alpha keeps p-values near the threshold accurate
+  # (≈ ±30%).
+  n_permutations_pooled: 400000
   permutation_device: "auto" # auto = GPU when enough memory is free, else CPU
   # Adaptive stopping: a gene stops once this many permuted r reach its observed r
   # (p is then clearly non-significant). null = always run all permutations.
@@ -359,7 +357,7 @@ evaluation:
 
 # ── Gene-decoder pretraining on TCGA (see FEATURES.md) ───────────────────────
 gene_pretraining:
-  # Checkpoint from pretrain_gene_decoder.py; null = train the decoder from scratch.
+  # Checkpoint from scripts/pretrain_gene_decoder.py; null = train the decoder from scratch.
   # Its decoder dims must match model.* (it is built from this same config).
   checkpoint: "pretrained_models/gene_decoder_tcga_lung.pt" # "pretrained_models/gene_decoder_tcga_lung.pt"
   restrict_hvg_to_vocab: true # per-fold HVGs are picked among the pretrained genes only
@@ -374,8 +372,7 @@ gene_pretraining:
 residual:
   enabled: false
   feature_set: "clinical" # tokenizer | clinical | imaging | all (columns of the offset model)
-  axes: "tcga" # tcga | gse — gene axes of the low-rank head
-  pca_components: 20
+  pca_components: 20 # number of TCGA gene axes (offset model and low-rank head)
   inner_folds: 5
   tcga_path: "data/tcga_lung/tcga_lung_fpkm.npz"
   n_bootstrap: 2000 # paired patient bootstrap: (offset + network) vs offset alone
@@ -391,7 +388,7 @@ imaging:
 
   # How the CT enters the model:
   #   cnn   : the 64³ CT + mask patch → CTImageEncoder (pretrained_encoder) → one image token
-  #   fmcib : frozen FMCIB foundation-model features (preprocessing/precompute_fmcib.py),
+  #   fmcib : frozen FMCIB foundation-model features (scripts/preprocessing/precompute_fmcib.py),
   #           reduced to fmcib_pca principal components per fold → one "ct_fmcib" token
   encoder: "cnn"
   fmcib_features: "data/fmcib_features.csv" # patients × 4096, written by precompute_fmcib.py
@@ -404,18 +401,19 @@ imaging:
   # stay paired.
   shuffle_control: false
 
-  # Root folder of the TCIA DICOM download
+  # Root folder of the TCIA DICOM download (preprocessing only)
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
+  # CT encoder pretrained with scripts/ssl_pretraining/rotation.py
   pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
 
-  # Patch cache — pre-extracted patches saved as .npy files (one per patient).
-  # Run: python precompute_patches.py   to populate this folder before training.
-  # (Nodule coordinates are in data/aim_nodule_coords.csv — no AIM XMLs needed)
-  patch_cache_dir: "data/ct_patches_64" # created automatically during precompute
-  coords_csv: "data/aim_nodule_coords.csv" # CSV with nodule coordinates (x,y,z) in DICOM space
-  radiomics_csv: "data/radiomics_features_new.csv" # semantic + clinical features for each patient
-  patch_size: 64 # cubic patch side length in voxels — change and re-run precompute_patches.py to update
+  # Patch cache — one .npy per patient, written by scripts/preprocessing/precompute_patches.py
+  # (nodule coordinates come from coords_csv — no AIM XMLs needed)
+  patch_cache_dir: "data/ct_patches_64"
+  coords_csv: "data/aim_nodule_coords.csv" # nodule coordinates (preprocessing only)
+  radiomics_csv: "data/radiomics_features_new.csv" # PyRadiomics features of each patient's tumour
+  # Patch geometry and HU window used by precompute_patches.py — re-run it after a change
+  patch_size: 64 # cubic patch side length in voxels
   hu_window_centre: -600 # lung window centre (HU)
   hu_window_width: 1500 # lung window width  (HU)
 

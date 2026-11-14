@@ -1,5 +1,13 @@
+# Clinical offset + low-rank head, small preset, FMCIB features, all genes — with the
+# tokens and the attention replaced by an MLP over the enabled groups' columns
+# (model.mixer: mlp). See FEATURES.md, "Does the attention matter?".
+#
+# Generated from configs/config.yaml (see it for comments on every key).
+# Changed: residual.enabled=True, residual.network_inputs=imaging, model.head=lowrank, model.mixer=mlp, model.mlp_hidden=206, model.pos_encoding=none, model.d_model=64, model.nhead=4, model.dim_feedforward=128, tokenizer.projection=linear, training.weight_decay=0.01, training.batch_size=32, training.drop_last=False, training.epochs=200, training.learning_rate=8e-5, imaging.encoder=fmcib, data.n_hvg=-1, gene_pretraining.restrict_hvg_to_vocab=False, evaluation.n_permutations_pooled=2200000
+# Shuffled-CT control: set imaging.shuffle_control: true
+# Run: uv run train.py --config configs/examples/mlp.yaml
+
 project:
-  name: radiogenomics_transformer
   seed: 42
   device: cuda
 data:
@@ -256,7 +264,6 @@ training:
   checkpoint_dir: checkpoints
   log_dir: logs
 evaluation:
-  n_permutations: 2200000
   n_permutations_pooled: 2200000
   permutation_device: auto
   permutation_stop_exceed: 20
@@ -271,7 +278,6 @@ gene_pretraining:
 residual:
   enabled: true
   feature_set: clinical
-  axes: tcga
   pca_components: 20
   inner_folds: 5
   tcga_path: data/tcga_lung/tcga_lung_fpkm.npz
