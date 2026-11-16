@@ -62,9 +62,11 @@ The motivation behind this work is to get one step closer to eliminating the nee
 
 \section{Literature Review}\label{literature-review}
 
+% I think I'm going to leave these medical sections as-is, because I don't understand shit about them
+
 \subsection{Non-small cell lung cancer}\label{lit-nsclc}
 
-Lung cancer was the most frequently diagnosed cancer and the leading cause of cancer death worldwide in 2022 \cite{Bray2024globocan}. In the United States it remains the leading cause of cancer death, even though overall cancer mortality has fallen since the early 1990s \cite{Siegel2025stats}. NSCLC makes up roughly 85\% of lung cancers \cite{Herbst2018biology, Hendriks2024primer}. The WHO classification separates adenocarcinoma, squamous cell carcinoma and rarer types, and since 2015 it has folded molecular and radiological findings into the definitions \cite{Travis2015who, Nicholson2022who}.
+Lung cancer was the most frequently diagnosed cancer and the leading cause of cancer death worldwide in 2022 \cite{Bray2024globocan}. In the United States it remains the leading cause of cancer death, even though overall cancer mortality has fallen since the early 1990s \cite{Siegel2025stats}. NSCLC makes up roughly 85\% of lung cancers \cite{Herbst2018biology, Hendriks2024primer}.
 
 Treatment is now stratified by molecular findings. In the Lung Cancer Mutation Consortium, multiplexed testing found an oncogenic driver in about two thirds of lung adenocarcinomas, and patients whose tumors had a driver and who received a matched targeted drug lived longer \cite{Kris2014lcmc}. EGFR-mutant tumors respond to EGFR tyrosine-kinase inhibitors \cite{Mok2009ipass}, tumors with high PD-L1 expression respond to checkpoint inhibition \cite{Reck2016keynote024}, and co-occurring alterations such as STK11 or KEAP1 with KRAS change how tumors respond \cite{Skoulidis2019cooccurring}.
 
@@ -84,15 +86,19 @@ Selecting highly variable genes is standard practice in expression analysis \cit
 
 Radiomics refers to the high-throughput extraction of quantitative features from medical images, converting radiographic data into mineable, structured feature spaces. The idea that medical images encode biological information beyond qualitative radiological interpretation was formalised by \cite{Lambin2012-qu} and \cite{Kumar2012-pg}, who coined the term and proposed that radiomic features could serve as non-invasive biomarkers for tumor biology, treatment response and prognosis. Gillies et al. argued that images should be treated as data \cite{Gillies2016radiomics}. The landmark lung study by Aerts et al. extracted 440 features from CT of 1,019 patients with lung or head-and-neck cancer, validated a prognostic signature across cohorts and related it to gene-expression patterns \cite{Aerts2014decoding}. Parmar et al. compared machine-learning methods for radiomic biomarkers \cite{Parmar2015ml}, and Lambin et al. later proposed the Radiomics Quality Score \cite{Lambin2017rqs}.
 
-\subsubsection{Handcrafted features and PyRadiomics}
+\subsubsection{Standardized radiomics feature extraction using PyRadiomics}
 
-Handcrafted radiomic features fall into first-order intensity statistics, 3D shape descriptors and texture matrices. The texture families come from the image-analysis literature: the Gray Level Co-occurrence Matrix (GLCM) \cite{Haralick1973glcm}, the Gray Level Run Length Matrix (GLRLM) \cite{Galloway1975glrlm}, the Gray Level Size Zone Matrix (GLSZM) \cite{Thibault2013glszm}, the Gray Level Dependence Matrix (GLDM) \cite{SunWee1983gldm} and the Neighbouring Gray Tone Difference Matrix (NGTDM) \cite{Amadasun1989ngtdm}. The Image Biomarker Standardisation Initiative (IBSI) published consensus definitions and reference values for these features \cite{Zwanenburg2020ibsi}.
+PyRadiomics \cite{Van_Griethuysen2017-gv} was introduced in order to provide a platform for standardized, open-source radiomic feature extraction for medical image analysis. It provides implementations for several Raiomic Feature families, which are first-order statistics, shape based descriptors, both 2D and 3D, Gray Level Co-occurrence Matrix (GLCM), Gray Level Run Length Matrix (GLRLM), Gray Level Size Zone Matrix (GLSZM), the Gray Level Dependence Matrix (GLDM) and Neighbouring Gray Tone Difference Matrix (NGTDM). Along with these features PyRadiomics provides pre-build image filters also. 
 
-A significant barrier to reproducibility and cross-study comparability in radiomics has been the absence of standardised, open-source extraction platforms. This gap was addressed by \cite{Van_Griethuysen2017-gv}, who introduced PyRadiomics, an open-source radiomic quantification platform that computes first-order, shape, GLCM, GLRLM, GLSZM, GLDM and NGTDM features and offers built-in image filters. PyRadiomics has become a common extraction engine in radiotranscriptomics: Sukhadia et al. used it on the NSCLC Radiogenomics cohort \cite{Sukhadia2024-kd}, and Dovrou et al. used it to extract 749 radiomic features across six GEO datasets \cite{Dovrou2023-rj}.
+PyRadiomics has become a common extraction engine in radiotranscriptomics. Ref. \cite{Sukhadia2024-kd} used it to extract radiomic features from two NSCLC cohorts and discovered significant correlation between radiomic features and the expression of 137 genes. The work studied linear relationships between radiomic and gene-expression features, leaving room for non-linear relationships to be studied by future works. Ref. \cite{Dovrou2023-rj} used the platform for extracting 749 Computed Tomography (CT) radiomic features from a NSCLC dataset, and presented a methodological framework which signifies correlation between radiomics markers and 73 significant differentially expressed genes. 
 
-\subsubsection{Semantic features}
 
-Semantic features are scored by radiologists from a controlled vocabulary, for example nodule margin, shape, attenuation and associated findings. In the NSCLC Radiogenomics data they were recorded with the Annotation and Image Markup (AIM) template \cite{Channin2009aim, Bakr2018-wf}. Yip et al. showed that semantic and computed radiomic features in NSCLC are related but only partly redundant \cite{Yip2017semantic}.
+The standardization of the radiomic feature extraction however is still obstructed by the variability produced by different scanner hardware, image reconstruction algorithms, digital image preprocessing and acquisition configurations. \cite{Traverso2018repeatability} conducted a systematic study of the repeatability and reproducibility of radiomic features, concluding that some radiomic features consistently were 
+
+% this part doesn't make sense, this is included in the datasets section
+% \subsubsection{Semantic features}
+
+% Semantic features are scored by radiologists from a controlled vocabulary, for example nodule margin, shape, attenuation and associated findings. In the NSCLC Radiogenomics data they were recorded with the Annotation and Image Markup (AIM) template \cite{Channin2009aim, Bakr2018-wf}. Yip et al. showed that semantic and computed radiomic features in NSCLC are related but only partly redundant \cite{Yip2017semantic}.
 
 \subsubsection{Reproducibility and clinical translation}
 
