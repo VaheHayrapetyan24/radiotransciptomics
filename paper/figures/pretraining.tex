@@ -1,0 +1,26 @@
+% (a) rotation pretext task for the image encoder, (b) masked-expression pretraining on TCGA
+\begin{tikzpicture}[node distance=4mm, every node/.append style={text width=54mm}]
+  \node[grouplabel, align=center] (ta) {(a) Image encoder: 3D rotation prediction};
+  \node[data, below=3mm of ta] (vol) {CT + mask patch, $2\times64^3$\\ \scriptsize LIDC-IDRI + NSCLC-Radiomics (1{,}296)};
+  \node[data, below=of vol] (rot) {Rotate by one of 10 orientations\\ \scriptsize identity, or $90^\circ/180^\circ/270^\circ$ in one of 3 planes};
+  \node[train, below=of rot] (f) {3D ResNet encoder $f_\theta$\\ \scriptsize kept after pretraining};
+  \node[train, below=of f] (h) {Classification head\\ \scriptsize (Linear $\rightarrow$ ReLU $\rightarrow$ BN $\rightarrow$ Dropout) $\times2$\\ $\rightarrow$ Linear, 10 classes; discarded};
+  \node[loss, below=of h] (ce) {Cross-entropy with the applied rotation};
+  \draw[arr] (vol) -- (rot);
+  \draw[arr] (rot) -- (f);
+  \draw[arr] (f) -- (h);
+  \draw[darr] (h) -- (ce);
+
+  \begin{scope}[xshift=64mm]
+    \node[grouplabel, align=center] (tb) {(b) Gene decoder: masked expression};
+    \node[data, below=3mm of tb] (x) {TCGA expression $x$, 4{,}000 genes\\ \scriptsize LUAD + LUSC primary tumors};
+    \node[data, below=of x] (mask) {Mask 50\% of genes: input $[x\odot m,\ m]$};
+    \node[train, below=of mask] (rna) {RNA encoder\\ \scriptsize Linear $\rightarrow$ GELU $\rightarrow$ Linear $\rightarrow$ $K=8$ latents};
+    \node[train, below=of rna] (dec) {Gene decoder layer + output head\\ \scriptsize 1{,}000 sampled gene queries per step};
+    \node[loss, below=of dec] (mse) {MSE on the masked genes only};
+    \draw[arr] (x) -- (mask);
+    \draw[arr] (mask) -- (rna);
+    \draw[arr] (rna) -- (dec);
+    \draw[darr] (dec) -- (mse);
+  \end{scope}
+\end{tikzpicture}

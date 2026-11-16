@@ -1,0 +1,39 @@
+% 3D ResNet-style image encoder (left) and ResBlock3D (right)
+\begin{tikzpicture}[node distance=5.5mm, every node/.append style={text width=40mm}]
+  \node[data] (in) {CT + mask patch};
+  \node[frozen, below=of in] (stem) {Stem\\ \scriptsize Conv3D $3^3$, 16 $\rightarrow$ BN $\rightarrow$ ReLU\\ $\rightarrow$ MaxPool $2^3$};
+  \node[frozen, below=of stem] (b1) {ResBlock3D, 32, stride 2};
+  \node[frozen, below=of b1] (b2) {ResBlock3D, 64, stride 2};
+  \node[frozen, below=of b2] (b3) {ResBlock3D, 128, stride 2};
+  \node[frozen, below=of b3] (b4) {ResBlock3D, 256, stride 2};
+  \node[frozen, below=of b4] (pool) {Global average pool};
+  \node[frozen, below=of pool] (lin) {Dropout $\rightarrow$ Linear};
+  \node[data, below=of lin] (out) {Image token};
+
+  \foreach \a/\b/\d in {in/stem/{$2\times64^3$}, stem/b1/{$16\times32^3$}, b1/b2/{$32\times16^3$}, b2/b3/{$64\times8^3$}, b3/b4/{$128\times4^3$}, b4/pool/{$256\times2^3$}, pool/lin/{$256$}, lin/out/{$256$}}
+    \draw[arr] (\a) -- node[right, dim, text width=16mm] {\d} (\b);
+
+  % ResBlock3D
+  \begin{scope}[xshift=72mm, every node/.append style={text width=30mm}]
+    \node[data] (rin) {Input, $c_{\text{in}}$ channels};
+    \node[frozen, below=of rin] (c1) {Conv3D $3^3$, $c_{\text{out}}$, stride $s$};
+    \node[frozen, below=of c1] (bn1) {BatchNorm $\rightarrow$ ReLU};
+    \node[frozen, below=of bn1] (c2) {Conv3D $3^3$, $c_{\text{out}}$, stride 1};
+    \node[frozen, below=of c2] (bn2) {BatchNorm};
+    \node[op, below=of bn2, text width=] (add) {$+$};
+    \node[frozen, below=of add] (relu) {ReLU};
+    \node[data, below=of relu] (rout) {Output, $c_{\text{out}}$ channels};
+    \node[frozen, right=6mm of c2, text width=26mm, font=\scriptsize] (skip) {Conv3D $1^3$, stride $s$ $\rightarrow$ BatchNorm\\ (identity if shape is unchanged)};
+    \draw[arr] (rin) -- (c1);
+    \draw[arr] (c1) -- (bn1);
+    \draw[arr] (bn1) -- (c2);
+    \draw[arr] (c2) -- (bn2);
+    \draw[arr] (bn2) -- (add);
+    \draw[arr] (add) -- (relu);
+    \draw[arr] (relu) -- (rout);
+    \draw[arr] (rin.east) -| (skip.north);
+    \draw[arr] (skip.south) |- (add.east);
+  \end{scope}
+  \node[grouplabel, text width=40mm, align=center, above=2mm of in] {(a) Image encoder};
+  \node[grouplabel, text width=40mm, align=center, above=2mm of rin] {(b) ResBlock3D};
+\end{tikzpicture}

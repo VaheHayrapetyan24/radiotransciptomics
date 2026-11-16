@@ -1,0 +1,27 @@
+% Radiomic Tokenizer: one projection per feature group
+\begin{tikzpicture}[node distance=3.5mm and 4mm]
+  \node[data, text width=28mm] (x) {Group features $x_g\in\mathbb{R}^{d_g}$\\ \scriptsize e.g. Associated Findings, $d_g=13$};
+  \node[train, right=of x] (l1) {Linear\\ \scriptsize $d_g\rightarrow256$};
+  \node[train, right=of l1] (g) {GELU};
+  \node[train, right=of g] (d1) {Dropout};
+  \node[train, right=of d1] (l2) {Linear\\ \scriptsize $256\rightarrow256$};
+  \node[train, right=of l2] (ln) {LayerNorm};
+  \node[op, right=of ln] (plus) {$+$};
+  \node[train, below=5mm of plus, text width=20mm] (pos) {Learned position\\ \scriptsize embedding of $g$};
+  \node[train, right=of plus] (d2) {Dropout};
+  \node[data, right=of d2] (t) {Token $t_g$};
+
+  \draw[arr] (x) -- (l1);
+  \draw[arr] (l1) -- (g);
+  \draw[arr] (g) -- (d1);
+  \draw[arr] (d1) -- (l2);
+  \draw[arr] (l2) -- (ln);
+  \draw[arr] (ln) -- (plus);
+  \draw[arr] (pos) -- (plus);
+  \draw[arr] (plus) -- (d2);
+  \draw[arr] (d2) -- (t);
+  \begin{scope}[on background layer]
+    \node[group, fit=(l1)(ln)] (mlp) {};
+  \end{scope}
+  \node[grouplabel, anchor=south west] at (mlp.north west) {MLP projection, one per group};
+\end{tikzpicture}

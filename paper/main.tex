@@ -50,10 +50,10 @@ Lung cancer has the one of the highest incidence rates and is among the most fat
 Transciptome sequencing and expression analysis pave the way to understanding the transcriptional structure of genes, revealing further insights into the inner workings of the cell and enabling researchers to quantitatively evaluate altered expression levels during development and pathogenesis \cite{katrib2016radiotranscriptomics, wang2009rnaseq}. This, however, relies on the the availability of the tumor tissue, and further sequencing and analysis of it. The invasive nature of tumor tissue extraction facilitates a big issue and is not always an option. 
 Radiomics is a field of research aiming to extract quantitative characteristics from medical imaging. Although studies suggest that imaging features can be used to predict gene expression \cite{farooq2024translatingimaginggenomicsleveraging}, few studies explore the possibility of combining multiple data modalities to produce more reliable outcomes \cite{Trivizakis2023-ze}.
 
-The transformer architecture has revolutionized deep learning and demonstrated success across diverse applications including natural language processing, computer vision, and bioinformatics. \cite{farooq2024translatingimaginggenomicsleveraging} showed that transformers can achieve promising results in predicting genomic sequences from non-invasive imaging modalities such as CT and MRI. This thesis extends this approach by incorporating clinical and radiomic features alongside a 3D patch of the CT image cropped around the tumor to improve prediction accuracy.
+The transformer architecture has revolutionized deep learning and demonstrated success across diverse applications including natural language processing, computer vision, and bioinformatics. Refs \cite{trnasformer} and \cite{he2rna} showed that transformers can achieve promising results in predicting genomic sequences from imaging modalities such WSI. This work introduces a new approach of incorporating clinical information with CT imaging data to explore the possibility of obtaining more accurate RNA predictions.
 
 
-This thesis uses the GSE103584 \cite{Bakr2018-wf} dataset, which includes CT scan images of 130 NSCLC patients, RNA sequences from the tumor tissue, 87 semantic image features, selected by thoracic radiologists that reflect radiologic characteristics of nodule shape, margin, texture, tumor environment, and overall lung characteristics, with the aim of creating a machine learning model based on transformer architecture and deep learning methods which is capable of predicting gene expression sequences given the aforementioned features of a patient. \todo{such a huge claim. replace with results} This will potentially eliminate the need for invasive tissue extraction and RNA sequencing, and aid in decisions regarding treatment.
+This thesis uses the GSE103584 \cite{Bakr2018-wf} dataset, which includes CT scan images of 130 NSCLC patients, RNA sequences from the tumor tissue, 87 semantic image features, selected by thoracic radiologists that reflect radiologic characteristics of nodule shape, margin, texture, tumor environment, and overall lung characteristics, with the aim of creating a machine learning model based on transformer architecture and deep learning methods which is capable of predicting gene expression sequences. The motivation is to get one step closer to elliminating the need of tumor biopsy and RNA expression analysis.
 
 
 % like in Trivizakis diagnostics-11-02383-v2, need to 
@@ -268,7 +268,7 @@ The GSE103584 dataset \cite{Bakr2018-wf} includes CT scans of 130 diagnosed NSCL
 
 % Need to specify hu window width, centre data
 % and probably to point to the included files section
-AIM files were compiled into a single sheet of data containing semantic features and clinical data of all included patients. DICOM CT scans were trimmed and resized into equilateral patches of $64^3$ or $128^3$ size volumes, depending on the input size used in the models. The nodule segmentations were extracted from the segmentation files, then were first aligned in all axes to the CT scans by utilizing the metadata stored in DICOM headers. Next, the maximum extent of the nodule segmentation along the three axes was measured, and a margin was added to it. This padded value defined the side length of a cubic bounding box, centered on the centroid of the segmentation’s bounding rectangle. 
+AIM files were compiled into a single sheet of data containing semantic features and clinical data of all included patients. DICOM CT scans were trimmed and resized into equilateral patches of $64^3$ size volumes, depending on the input size used in the models. The nodule segmentations were extracted from the segmentation files, then were first aligned in all axes to the CT scans by utilizing the metadata stored in DICOM headers. Next, the maximum extent of the nodule segmentation along the three axes was measured, and a margin was added to it. This padded value defined the side length of a cubic bounding box, centered on the centroid of the segmentation’s bounding rectangle. 
 
 RNA expression data was $log_{10}(x + 1)$ normalized.
 
@@ -434,7 +434,7 @@ The $w_{1,2,3}$ weights are mentioned in each model specifications. $\epsilon=10
 \subsection{Gene prediction significance}
 % Pearson correlation and Holm-sidak correction
 
-To determine if a gene was statistically significantly predicted by our models, we compared the distribution of PCG of the trained model to the randomly initialized untrained model of the same architecture, similar to \cite{schmauch2020deep}. To adjust the family-wise error rate from multiple-hypothesis testing, Holm–Šidák correction was applied to the p-values of the PCG. We determined significance of the prediction by filtering the genes which had p-value associated with the PCG below 0.05 after Holm–Šidák correction. The implementation of the Holm–Šidák correction and significance were provided by statsmodels library \cite{seabold2010statsmodels}.
+To determine if a gene was statistically significantly predicted by our models, we compared the distribution of PCG of the trained model to the randomly initialized untrained model of the same architecture, similar to \cite{he2rna}. To adjust the family-wise error rate from multiple-hypothesis testing, Holm–Šidák correction was applied to the p-values of the PCG. We determined significance of the prediction by filtering the genes which had p-value associated with the PCG below 0.05 after Holm–Šidák correction. The implementation of the Holm–Šidák correction and significance were provided by statsmodels library \cite{seabold2010statsmodels}.
 
 The raw p-values in ascending order were adjusted by 
 
@@ -520,7 +520,7 @@ PCG was used over the validation set for comparing performance between epochs, w
 
 \section{Results}\label{results}
 
-We compare the three main models on the same patients, folds and genes of the main dataset, and then set them against HE2RNA \cite{schmauch2020deep}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
+We compare the three main models on the same patients, folds and genes of the main dataset, and then set them against HE2RNA \cite{he2rna}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
 
 \subsection{Setup}\label{results-setup}
 
@@ -626,11 +626,11 @@ Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
 
 \subsection{Comparison with HE2RNA}\label{results-he2rna}
 
-Table~\ref{tab:he2rna} compares our best model with HE2RNA \cite{schmauch2020deep} on TCGA lung cancer.
+Table~\ref{tab:he2rna} compares our best model with HE2RNA \cite{he2rna} on TCGA lung cancer.
 
 \begin{table}[ht]
 \centering
-\caption{Comparison with HE2RNA \cite{schmauch2020deep}.}
+\caption{Comparison with HE2RNA \cite{he2rna}.}
 \label{tab:he2rna}
 \small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}

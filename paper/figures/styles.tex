@@ -1,0 +1,46 @@
+% Shared TikZ styles for the model diagrams.
+% Colour code: grey = data/input, orange = trained on GSE103584,
+% blue = pretrained and frozen, green = fixed from TCGA, red = loss.
+\definecolor{cData}{RGB}{236,238,240}
+\definecolor{cDataLine}{RGB}{110,118,126}
+\definecolor{cTrain}{RGB}{253,233,208}
+\definecolor{cTrainLine}{RGB}{196,118,30}
+\definecolor{cFrozen}{RGB}{220,234,247}
+\definecolor{cFrozenLine}{RGB}{48,98,150}
+\definecolor{cTcga}{RGB}{221,240,226}
+\definecolor{cTcgaLine}{RGB}{46,125,70}
+\definecolor{cLoss}{RGB}{250,226,226}
+\definecolor{cLossLine}{RGB}{176,48,48}
+
+\tikzset{
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize,
+              minimum height=7mm, inner sep=3pt, line width=0.6pt,
+              execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  data/.style={box, fill=cData, draw=cDataLine},
+  train/.style={box, fill=cTrain, draw=cTrainLine},
+  frozen/.style={box, fill=cFrozen, draw=cFrozenLine},
+  tcga/.style={box, fill=cTcga, draw=cTcgaLine},
+  loss/.style={box, fill=cLoss, draw=cLossLine, dashed},
+  op/.style={draw, circle, inner sep=0pt, minimum size=5mm, font=\footnotesize, fill=white},
+  arr/.style={-{Stealth[length=2mm]}, line width=0.6pt},
+  darr/.style={arr, dashed},
+  dim/.style={font=\scriptsize\itshape, text=black!65},
+  group/.style={draw=black!40, dashed, rounded corners=3pt, inner sep=5pt},
+  grouplabel/.style={font=\scriptsize\bfseries, text=black!65},
+}
+
+% \modellegend: one-line colour legend placed under a diagram
+\newcommand{\modellegend}[1][]{%
+  \begin{tikzpicture}[#1]
+    \node[data, minimum height=4mm, minimum width=6mm] (l1) {};
+    \node[right=1mm of l1, font=\scriptsize] (t1) {data};
+    \node[train, minimum height=4mm, minimum width=6mm, right=3mm of t1] (l2) {};
+    \node[right=1mm of l2, font=\scriptsize] (t2) {trained on GSE103584};
+    \node[frozen, minimum height=4mm, minimum width=6mm, right=3mm of t2] (l3) {};
+    \node[right=1mm of l3, font=\scriptsize] (t3) {pretrained, frozen};
+    \node[tcga, minimum height=4mm, minimum width=6mm, right=3mm of t3] (l4) {};
+    \node[right=1mm of l4, font=\scriptsize] (t4) {fixed, from TCGA};
+    \node[loss, minimum height=4mm, minimum width=6mm, right=3mm of t4] (l5) {};
+    \node[right=1mm of l5, font=\scriptsize] (t5) {loss};
+  \end{tikzpicture}%
+}
