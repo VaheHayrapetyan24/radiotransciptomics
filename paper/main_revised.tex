@@ -92,21 +92,26 @@ PyRadiomics \cite{Van_Griethuysen2017-gv} was introduced in order to provide a p
 
 PyRadiomics has become a common extraction engine in radiotranscriptomics. Ref. \cite{Sukhadia2024-kd} used it to extract radiomic features from two NSCLC cohorts and discovered significant correlation between radiomic features and the expression of 137 genes. The work studied linear relationships between radiomic and gene-expression features, leaving room for non-linear relationships to be studied by future works. Ref. \cite{Dovrou2023-rj} used the platform for extracting 749 Computed Tomography (CT) radiomic features from a NSCLC dataset, and presented a methodological framework which signifies correlation between radiomics markers and 73 significant differentially expressed genes. 
 
+\subsubsection{Reproducibility and clinical translation}
 
-The standardization of the radiomic feature extraction however is still obstructed by the variability produced by different scanner hardware, image reconstruction algorithms, digital image preprocessing and acquisition configurations. \cite{Traverso2018repeatability} conducted a systematic study of the repeatability and reproducibility of radiomic features, concluding that some radiomic features consistently were 
+The standardization of the radiomic feature extraction however is still obstructed by the variability produced by different scanner hardware, image reconstruction algorithms, digital image preprocessing and acquisition configurations. \cite{Traverso2018repeatability} conducted a systematic study of the repeatability and reproducibility of radiomic features, concluding that some radiomic features were considerably more sensitive than others. The study specifically concluded that first-order features were overall more reproducible than shape metrics and textural features.
+
+This suggests that if the imaging data is derived from multiple sources, some features can carry more reliable information than others if the data is scarce and deriving a clear harmonisation strategy based on the data is not an option.
+
+
+% Radiomic features change with scanner, reconstruction kernel and slice thickness. Same-day repeat CT showed that many features are reproducible only under matched acquisition settings \cite{Zhao2016reproducibility}, and a systematic review found repeatability and reproducibility to vary widely between features \cite{Traverso2018repeatability}. The translation of radiomics into clinically validated biomarkers has been impeded by these and other challenges, catalogued by \cite{Huang2022-ug} in a framework of criteria for clinical translation: feature instability across acquisition settings, overfitting in small cohorts with high-dimensional feature spaces, and lack of prospective validation. These concerns motivate standardised extraction platforms, robust cross-validation protocols and models that learn biologically grounded rather than scanner-specific representations.
+
 
 % this part doesn't make sense, this is included in the datasets section
 % \subsubsection{Semantic features}
 
 % Semantic features are scored by radiologists from a controlled vocabulary, for example nodule margin, shape, attenuation and associated findings. In the NSCLC Radiogenomics data they were recorded with the Annotation and Image Markup (AIM) template \cite{Channin2009aim, Bakr2018-wf}. Yip et al. showed that semantic and computed radiomic features in NSCLC are related but only partly redundant \cite{Yip2017semantic}.
 
-\subsubsection{Reproducibility and clinical translation}
-
-Radiomic features change with scanner, reconstruction kernel and slice thickness. Same-day repeat CT showed that many features are reproducible only under matched acquisition settings \cite{Zhao2016reproducibility}, and a systematic review found repeatability and reproducibility to vary widely between features \cite{Traverso2018repeatability}. The translation of radiomics into clinically validated biomarkers has been impeded by these and other challenges, catalogued by \cite{Huang2022-ug} in a framework of criteria for clinical translation: feature instability across acquisition settings, overfitting in small cohorts with high-dimensional feature spaces, and lack of prospective validation. These concerns motivate standardised extraction platforms, robust cross-validation protocols and models that learn biologically grounded rather than scanner-specific representations.
-
 \subsubsection{Deep radiomics}
 
-Deep learning replaces handcrafted features with representations learned by a network, usually a convolutional neural network or a vision transformer trained on volumetric CT. On lung CT, convolutional networks have been used for prognosis across several cohorts \cite{Hosny2018prognostication}, for end-to-end screening \cite{Ardila2019screening} and to predict EGFR mutation status \cite{Wang2019egfr}. These models need far more labelled data than a radiogenomics cohort provides, and pretrained or foundation encoders are a common way around that limit \cite{Krishnan2022ssl, Pai2024fmcib} (Section~\ref{lit-pretraining}).
+As in many other areas, in clinical sector too, deep learning has revolutionized the way data is processed and analysed. In the case of imaging data, deep learning can replace handcrafted features with internal representations learned by the network. Convolutional neural networks (CNN) or vision transformers are frequently trained and used for volumetric CT analysis. These types of networks have been utilized for predicting gene mutation status \cite{Wang2019egfr}, tumor characterization \cite{Hosny2018prognostication} and end-to-end screening \cite{Ardila2019screening} for lung CT volumes. 
+
+However these methods are data hungry, which is one of the main limitations for radiogenomic datasets. Model pretraining \cite{Krishnan2022ssl} or switching to off-the-shelf foundation encoders \cite{Pai2024fmcib} can both prove effective in this type of limitations.
 
 \subsection{Radiogenomics and radiotranscriptomics}\label{lit-radiogenomics}
 
