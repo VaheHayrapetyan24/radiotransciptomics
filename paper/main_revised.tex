@@ -235,22 +235,24 @@ LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule 
 
 The GSE103584 dataset \cite{Bakr2018-wf} includes CT scans of 130 diagnosed NSCLC patients available in DICOM format, paired with nodule segmentation data, RNA expression data obtained from RNA sequencing of tumor excision samples, clinical data including smoking history, survival, recurrence status, histology, histopathological grading and pathological TNM staging, and semantic annotations in accordance with the AIM template \cite{Channin2009aim, Bakr2018-wf}. Of those 130 patients, 13 were excluded because of missing features or segmentation data, leaving 117 patients.
 
-% Need to specify hu window width, centre data
 AIM files were compiled into a single sheet of data containing semantic features and clinical data of all included patients. The nodule segmentations were extracted from the segmentation files and aligned in all axes to the CT scans using the metadata stored in the DICOM headers. Next, the maximum extent of the nodule segmentation along the three axes was measured, and a margin was added to it. This padded value defined the side length of a cubic bounding box, centered on the centroid of the segmentation's bounding rectangle. The CT and mask inside this box were resampled to $64^3$ voxels, with the CT clipped to a lung window (centre $-600$ HU, width 1500 HU).
 
 \subsection{Gene expression preprocessing and gene selection}\label{gene-selection}
 
-The GSE103584 expression file reports over 22,000 genes; values below the detection limit are missing (NA). Expression was transformed as $\log_{10}(x + 1)$ with NA set to 0. All further steps are fitted on the training patients of each cross-validation fold only \cite{Ambroise2002selection}:
+The GSE103584 expression file reports over 22,000 genes, with values below the detection limit implied to be missing (NA). We set NA values to 0, and transformed gene expression values using $\log_{10}(x + 1)$. All further steps are fitted on the training patients of only each cross-validation fold.
 \begin{enumerate}
-    \item Genes detected (non-NA) in fewer than 70\% of the training patients are removed, the threshold used by \cite{Zhou2018map}.
-    \item The 2,000 genes with the highest variance across the training patients are kept as highly variable genes (HVGs) \cite{Brennecke2013hvg}. To match the pretrained gene decoder (Section~\ref{sec:pretrain-decoder}), HVGs are chosen among the 4,000 genes of its TCGA vocabulary.
+    \item The same threshold from \cite{Zhou2018map} was used to filter out genes that had been detected (non-NA) for less than 70\% of the patients.
+    \item The top 2,000 Highly Variable Genes (HVGs) across the training patients were kept \cite{Brennecke2013hvg}. These 2,000 HVGs were chosen from the 4,000 genes from the pretrained gene decoder's (Section~\ref{sec:pretrain-decoder}) TCGA vocabulary.
     \item Each gene is standardised with the mean and standard deviation of the training patients.
 \end{enumerate}
-Because the HVGs are chosen per fold, the selected genes differ slightly between folds; 1,765 genes are selected in all five folds, and models are compared on these genes. In an additional experiment (Section~\ref{results-all-genes}), the HVG step is skipped and every gene that passes the detection filter and is present in TCGA is used.
+
+This per-fold method of HVG selection resulted in slight difference of the selected genes between folds. So only 1,765 genes were selected in all five folds, and models are compared on these genes. We also experimented with including all genes (Section~\ref{results-all-genes}), where the HVG step is skipped and every gene that passes the detection filter and is present in TCGA is used.
 
 \subsection{TCGA expression data}\label{tcga-data}
 
-TCGA-LUAD and TCGA-LUSC RNA-seq \cite{TCGA2014luad, TCGA2012lusc} were downloaded as STAR-aligned FPKM from the GDC hub of UCSC Xena \cite{Goldman2020xena, Grossman2016gdc, Dobin2013star}. One primary tumor sample per patient was kept, leaving about 1,017 patients. Ensembl identifiers were mapped to gene symbols with the GENCODE v36 annotation \cite{Frankish2021gencode}; for duplicated symbols the identifier with the highest mean was kept. To harmonise TCGA with GSE103584, the Xena $\log_2(\text{FPKM}+1)$ values were converted back to linear FPKM, values below the smallest detected GSE103584 value were set to 0 to mimic its detection limit, the same $\log_{10}(x+1)$ transform was applied, and each gene was standardised within each dataset. This removes gene-wise differences in location and scale between the two platforms \cite{Leek2010batch} but not more complex batch effects \cite{Johnson2007combat}. TCGA has no matching CT; it is used only for its expression structure (Sections~\ref{sec:tcga-axes} and \ref{sec:pretrain-decoder}).
+We kept one primary tumor sample per patient from TCGA-LUAD and TCGA-LUSC RNA-seq  \cite{TCGA2014luad, TCGA2012lusc}. This left us with 1,017 samples of data. We mapped ensembl identifiers to gene symbols with the GENCODE v36 annotation \cite{Frankish2021gencode}. Any duplicated symbols were de-duplicated by keeping the identifier with the highest mean. Next, in order to harmonise TCGA with GSE103584, we converted the Xena $\log_2(\text{FPKM}+1)$ values back to linear FPKM. To mimic the NA values in GSE103584, which we set to 0, we set all the values from TCGA to 0 that were below the smallest detected GSE103584 value. Then the same $\log_{10}(x+1)$ transform was applied, and each gene was standardised within each of the two datasets. This removes gene-wise differences in location and scale between the two platforms \cite{Leek2010batch} but not more complex batch effects \cite{Johnson2007combat}.
+
+TCGA has no matching CT, in this thesis it is only used for the gene expression data (Sections~\ref{sec:tcga-axes} and \ref{sec:pretrain-decoder}).
 
 \subsection{CT pretraining datasets}\label{pretraining-datasets}
 
