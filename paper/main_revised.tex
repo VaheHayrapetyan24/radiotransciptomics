@@ -123,37 +123,47 @@ when mutated. The underlying cohort used by \cite{Zhou2018map, Gevaert2017egfr} 
 
 % In NSCLC, Gevaert et al. built metagenes from public microarray data and linked them to CT semantic features in a small cohort with paired CT and expression \cite{Gevaert2012nsclc}. Zhou et al. extended this with RNA-seq into a radiogenomics map between semantic CT features and co-expression metagenes, with prognostic implications \cite{Zhou2018map}. Bakr et al. then released the underlying cohort as the NSCLC Radiogenomics dataset \cite{Bakr2018-wf}. Grossmann et al. related radiomic phenotypes to immune, transcriptional and molecular pathways across several lung cohorts \cite{Grossmann2017biological}. A parallel line predicts mutations instead of expression: EGFR status has been predicted from semantic features \cite{Gevaert2017egfr}, from radiomic features together with KRAS status \cite{RiosVelazquez2017somatic} and from deep features \cite{Wang2019egfr}. Smedley et al. worked in the reverse direction, training neural networks to predict CT radiomic features and histology from gene expression \cite{Smedley2021}.
 
-\cite{katrib2016radiotranscriptomics} has coined the term ``radiotranscriptomics'' for combining transcriptome information and quantitative image annotations, and separated it from the broader radiogenomics umbrella. 
-\cite{diagnostics11122383} fused deep CT features with transcriptomics to assess molecular and histological subtypes of NSCLC, and \cite{Trivizakis2023-ze} later combined radiomics, deep features, transcriptomics and clinical data from the NSCLC Radiogenomics cohort to predict survival and response to adjuvant chemotherapy. \cite{Dovrou2023-rj} conducted a pilot study of radiotranscriptomic synergies in lung cancer diagnosis: through k-means clustering of PyRadiomics features they derived 77 meta-radiomic features and related them to a transcriptomic signature. \cite{cancers15061634} argued that the integration of radiomics and transcriptomics could help reconstruct the tumor microenvironment and predict therapeutic response.
+\cite{katrib2016radiotranscriptomics} has coined the term ``radiotranscriptomics'' for combining transcriptome information and quantitative image annotations, and separated it from the broader radiogenomics umbrella. \cite{diagnostics11122383} integrated selected transcriptomics and deep features into a unified feature space, and demonstrated improvements on classification metrics, and improved sensitivity in EGFR, KRAS mutation status assessment. Then \cite{Trivizakis2023-ze} extracted radiomics, transcriptomics and clinical features from he NSCLC Radiogenomics dataset, and showed that several of the features were significant for adjuvant chemotherapy response prognosis. \todo{'s doesn't make sense} \cite{Dovrou2023-rj}'s pilot study has demonstrated that 51 clusters of features extracted with PyRadiomics from CT image data are related to the transcriptomic signature. \cite{cancers15061634} argued that the integration of radiomics and transcriptomics could help reconstruct the tumor microenvironment and predict response to therapy.
 
-The closest prior work predicts individual genes from CT. \cite{Sukhadia2024-kd} extracted PyRadiomics features from the TCIA NSCLC Radiogenomics cohort ($n = 116$) and a second cohort ($n = 44$) and trained regression and classification models per gene. \cite{farooq2024translatingimaginggenomicsleveraging} proposed a transformer that maps CT or MRI to TCGA genomic profiles using paired TCIA and TCGA cases. Table~\ref{tab:lit_radiogenomics} summarises these studies. Most of them predict mutations or metagenes, or use expression as an input next to imaging; few predict thousands of individual genes per patient with gene-level significance testing, and few compare imaging with a clinical model on the same patients.
+\todo{check if we can use the second dataset too} The closest prior work to this thesis is \cite{Sukhadia2024-kd}, which combinesd two cohorts, built classification and regression models, and predicted individual genes from CT data.
 
-\begin{table}[ht]
-\centering
-\caption{Selected radiogenomic and radiotranscriptomic studies.}
-\label{tab:lit_radiogenomics}
-\small
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
-\toprule
-Study & Cohort & Imaging side & Molecular side & Approach \\
-\midrule
-Segal 2007 \cite{Segal2007liver} & Hepatocellular carcinoma & 28 CT traits & Global expression modules & Association, reconstruction \\
-Gevaert 2012 \cite{Gevaert2012nsclc} & NSCLC, small paired cohort + public microarrays & Semantic CT & Metagenes & Linear models \\
-Zhou 2018 \cite{Zhou2018map} & NSCLC Radiogenomics & Semantic CT & RNA-seq metagenes & Association map \\
-Grossmann 2017 \cite{Grossmann2017biological} & Several NSCLC cohorts & Radiomics & Pathways & Association, enrichment \\
-Smedley 2021 \cite{Smedley2021} & 262 train / 89 test & Radiomics (output) & Expression (input) & Neural networks \\
-Trivizakis 2023 \cite{Trivizakis2023-ze} & NSCLC Radiogenomics & Radiomics + deep features & Expression (input) & Multi-omics fusion for outcomes \\
-Sukhadia 2024 \cite{Sukhadia2024-kd} & TCIA $n=116$, second cohort $n=44$ & PyRadiomics & Per-gene expression & ML regression and classification \\
-Farooq 2024 \cite{farooq2024translatingimaginggenomicsleveraging} & TCIA / TCGA & CT or MRI & Genomic profiles & Transformer \\
-\bottomrule
-\end{tabularx}
-\end{table}
+% The closest prior work predicts individual genes from CT. \cite{Sukhadia2024-kd} extracted PyRadiomics features from the TCIA NSCLC Radiogenomics cohort ($n = 116$) and a second cohort ($n = 44$) and trained regression and classification models per gene. \cite{farooq2024translatingimaginggenomicsleveraging} proposed a transformer that maps CT or MRI to TCGA genomic profiles using paired TCIA and TCGA cases. 
+
+
+\todo[inline]{Can say that the novelty here is to combine multi source data, predict per patient genes, and show diff between clinical model vs imaging included one}
+% In summary, several of these studies predict mutations or metagenes, or combine RNA expression and imaging data as an input. few predict thousands of individual genes per patient with gene-level significance testing, and few compare imaging with a clinical model on the same patients.
+
+
+
+% Table~\ref{tab:lit_radiogenomics} summarises these studies. Most of them predict mutations or metagenes, or use expression as an input next to imaging; few predict thousands of individual genes per patient with gene-level significance testing, and few compare imaging with a clinical model on the same patients.
+
+% I see no reason of keeping this table here
+
+% \begin{table}[ht]
+% \centering
+% \caption{Selected radiogenomic and radiotranscriptomic studies.}
+% \label{tab:lit_radiogenomics}
+% \small
+% \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+% \toprule
+% Study & Cohort & Imaging side & Molecular side & Approach \\
+% \midrule
+% Segal 2007 \cite{Segal2007liver} & Hepatocellular carcinoma & 28 CT traits & Global expression modules & Association, reconstruction \\
+% Gevaert 2012 \cite{Gevaert2012nsclc} & NSCLC, small paired cohort + public microarrays & Semantic CT & Metagenes & Linear models \\
+% Zhou 2018 \cite{Zhou2018map} & NSCLC Radiogenomics & Semantic CT & RNA-seq metagenes & Association map \\
+% Grossmann 2017 \cite{Grossmann2017biological} & Several NSCLC cohorts & Radiomics & Pathways & Association, enrichment \\
+% Smedley 2021 \cite{Smedley2021} & 262 train / 89 test & Radiomics (output) & Expression (input) & Neural networks \\
+% Trivizakis 2023 \cite{Trivizakis2023-ze} & NSCLC Radiogenomics & Radiomics + deep features & Expression (input) & Multi-omics fusion for outcomes \\
+% Sukhadia 2024 \cite{Sukhadia2024-kd} & TCIA $n=116$, second cohort $n=44$ & PyRadiomics & Per-gene expression & ML regression and classification \\
+% \bottomrule
+% \end{tabularx}
+% \end{table}
 
 \subsection{Gene expression from histology}\label{lit-histology}
 
-The most developed image-to-expression work uses H\&E whole-slide images. HE2RNA was trained on TCGA slides from 28 cancer types and predicted RNA-seq expression of tumors; significance was tested per gene against an untrained network of the same architecture, with Holm--\v{S}id\'{a}k correction \cite{he2rna}. In TCGA lung, about half of all genes were significantly predicted. tRNAsformer used attention-based multiple-instance learning to predict bulk RNA-seq from slides and to produce slide representations for search \cite{trnasformer}. SEQUOIA used a linearised-attention transformer on features from a pathology foundation model, trained on 7,584 tumors from 16 cancer types and validated on two independent cohorts \cite{Pizurica2024sequoia}. ST-Net predicted spatially resolved expression from tissue morphology \cite{He2020stnet}.
+The most developed gene expression predicting works use H\&E whole-slide images. A deep learning model HE2RNA was trained on 8725 patients across 28 different cancer types for predicting normalized gene expression data. Per cancer type, on average out of 30,839, 3627 genes were predicted significantly after Holm--\v{S}id\'{a}k correction \cite{he2rna}. Predicitons for NSCLC were particularly more accurate, yielding 15,391 significantly predicted genes, almost half of all the genes. tRNAsformer used attention-based multiple-instance learning to predict bulk RNA-seq from slides \cite{trnasformer}. \cite{Pizurica2024sequoia} used linearised attention based transformer model, which was trained on 7,584 samples across 16 different cancer types, and on average predicted 15,344 out of 20,820 genes with significant correlation. 
 
-These results are an upper reference for image-based expression prediction rather than a like-for-like comparison for CT. H\&E shows the same tissue that was sequenced, at cellular resolution, so immune infiltrate, stroma and proliferation are visible directly. CT at about 1\,mm resolution sees density, shape and texture. The histology cohorts are also an order of magnitude larger, which lowers the correlation needed for significance.
+These results are an upper reference for image-based expression prediction rather than a like-for-like comparison for CT. H\&E shows the same tissue that was sequenced at a much higher resolution compared to the CT images, which have about 1\,mm resolution, so H\&E slides offer much more detail. On the other hand, at CT resolution density, shape and texture features are present. The histology cohorts also are an order of magnitude larger, than the radiogenomics cohorts, which allows to train deeper models which are less prone to overfitting. A larger cohort also lowers the correlation needed for significance.
 
 \subsection{Transformer architectures}\label{lit-transformers}
 
