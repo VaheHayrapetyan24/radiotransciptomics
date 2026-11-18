@@ -183,7 +183,7 @@ An important note to make here is that these models use molecular data as an inp
 
 \subsection{Pretraining and foundation models}\label{lit-pretraining}
 
-In cases when the labelled cohort is of small size, such as in our case (116 patients), self-supervised learning is the usual way to bring unlabelled medical data into the model, and potentially improve prediction accuracy \cite{Krishnan2022ssl}.
+In cases when the labelled cohort is of small size, such as in our case (117 patients), self-supervised learning is the usual way to bring unlabelled medical data into the model, and potentially improve prediction accuracy \cite{Krishnan2022ssl}.
 
 \subsubsection{Self-supervised CT encoders}
 
@@ -213,13 +213,20 @@ reduction algorithm \cite{Way2018tybalt}.
 
 \todo[inline]{makes sense to include this line in methods: When a new marker is added to an established clinical model, the relevant question is its incremental value over that model, not its performance on its own \cite{Pencina2008}}
 
-\subsection{Datasets}\label{lit-datasets}
+\subsection{NSCLC Datasets}\label{lit-datasets}
 
-The NSCLC Radiogenomics collection contains 211 subjects with CT, tumor segmentations, AIM semantic annotations, clinical data and EGFR/KRAS/ALK status; RNA-seq is available for 130 of them as GEO series GSE103584 \cite{Bakr2018-wf, Edgar2002geo, Clark2013tcia}. It is the cohort used by \cite{Gevaert2012nsclc}, \cite{Zhou2018map}, \cite{Trivizakis2023-ze} and \cite{Sukhadia2024-kd}, among others. TCGA provides RNA-seq of lung adenocarcinoma and squamous cell carcinoma \cite{TCGA2014luad, TCGA2012lusc, Weinstein2013pancan}, distributed through the Genomic Data Commons \cite{Grossman2016gdc} and the UCSC Xena platform \cite{Goldman2020xena} with GENCODE gene annotation \cite{Frankish2021gencode}; TCGA has no matching CT. Public CT collections without expression include LIDC-IDRI, 1,018 thoracic CT scans with nodule annotations by four radiologists \cite{Armato2011lidc, lungidridataset}, NSCLC-Radiomics, CT with tumor segmentations of 422 NSCLC patients \cite{Aerts2014decoding, lung1dataset}, and DeepLesion, 32,735 lesions on CT from 4,427 patients \cite{Yan2018deeplesion}.
+A NSCLC Radiogenomics dataset was developed by \cite{Bakr2018-wf}, containing a cohort of 211 patients. The collection contains CT imaging data, tumor segmentations, AIM semantic annotations, clinical data, EGFR, KRAS, ALK mutation statuses. Also 130 RNA-seq data is available for 130 patients as GEO series GSE103584 \cite{Edgar2002geo, Clark2013tcia}. This cohort has been used by some of the works mentioned above \cite{Gevaert2012nsclc, Zhou2018map, Trivizakis2023-ze, Sukhadia2024-kd}.
 
-\subsection{Evaluation in small cohorts}\label{lit-evaluation}
+TCGA provides RNA-seq of lung adenocarcinoma and squamous cell carcinoma \cite{TCGA2014luad, TCGA2012lusc, Weinstein2013pancan}, which are distributed through the Genomic Data Commons \cite{Grossman2016gdc} and the UCSC Xena platform \cite{Goldman2020xena} with GENCODE gene annotation \cite{Frankish2021gencode}. These datasets do not have accompanying CT data. 
 
-Sample-size methods for clinical prediction models show how far a cohort of about 100 patients is from what a model with thousands of outputs would need \cite{Riley2020samplesize}. Choosing hyperparameters on the folds used for evaluation biases the error estimate \cite{Varma2006cv}, as does choosing genes before splitting \cite{Ambroise2002selection}. Permutation tests give per-gene p-values without distributional assumptions; with randomly drawn permutations the p-value should never be zero \cite{Phipson2010permutation}, and sequential stopping saves computation for clearly non-significant genes \cite{Besag1991sequential}. The Holm step-down procedure \cite{Holm1979} combined with \v{S}id\'{a}k's adjustment \cite{Sidak1967} controls the family-wise error rate across genes, and the bootstrap \cite{Efron1979bootstrap} gives confidence intervals for differences between models. TRIPOD+AI gives reporting guidance for prediction models built with machine learning \cite{Collins2024tripodai}.
+LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule annotations by four radiologists \cite{Armato2011lidc, lungidridataset}. NSCLC-Radiomics is another public CT dataset, which includes CT with tumor segmentations of 422 NSCLC patients \cite{Aerts2014decoding, lung1dataset}.
+
+
+% and DeepLesion, 32,735 lesions on CT from 4,427 patients \cite{Yan2018deeplesion}.
+
+% \subsection{Evaluation in small cohorts}\label{lit-evaluation}
+
+% Sample-size methods for clinical prediction models show how far a cohort of about 100 patients is from what a model with thousands of outputs would need \cite{Riley2020samplesize}. Choosing hyperparameters on the folds used for evaluation biases the error estimate \cite{Varma2006cv}, as does choosing genes before splitting \cite{Ambroise2002selection}. Permutation tests give per-gene p-values without distributional assumptions; with randomly drawn permutations the p-value should never be zero \cite{Phipson2010permutation}, and sequential stopping saves computation for clearly non-significant genes \cite{Besag1991sequential}. The Holm step-down procedure \cite{Holm1979} combined with \v{S}id\'{a}k's adjustment \cite{Sidak1967} controls the family-wise error rate across genes, and the bootstrap \cite{Efron1979bootstrap} gives confidence intervals for differences between models. TRIPOD+AI gives reporting guidance for prediction models built with machine learning \cite{Collins2024tripodai}.
 
 
 \section{Methods}
