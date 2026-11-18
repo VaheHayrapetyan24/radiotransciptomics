@@ -183,23 +183,35 @@ An important note to make here is that these models use molecular data as an inp
 
 \subsection{Pretraining and foundation models}\label{lit-pretraining}
 
-Self-supervised learning is the usual way to bring unlabelled medical data into a model trained on a small labelled cohort \cite{Krishnan2022ssl}.
+In cases when the labelled cohort is of small size, such as in our case (116 patients), self-supervised learning is the usual way to bring unlabelled medical data into the model, and potentially improve prediction accuracy \cite{Krishnan2022ssl}.
 
 \subsubsection{Self-supervised CT encoders}
 
-Rotation prediction trains a network to recognise which rotation was applied to an image \cite{Gidaris2018rotation}. \cite{3d-self-supervised-methods} adapted five pretext tasks to 3D medical volumes (contrastive predictive coding, relative patch location, jigsaw puzzles, rotation and exemplar learning) and showed gains when labelled data were scarce; contrastive predictive coding itself comes from \cite{Oord2018cpc}. Other families include contrastive instance discrimination such as SimCLR and MoCo \cite{Chen2020simclr, He2020moco}, image restoration in Models Genesis \cite{Zhou2021genesis}, multi-task pretraining of Swin transformers on CT \cite{Tang2022swin} and supervised transfer from segmentation in Med3D \cite{Chen2019med3d}. Most of these use 3D residual networks \cite{He2016resnet, 3dresnet} as the backbone.
+By training the vision models to recognize 2D rotations of input images, \cite{Gidaris2018rotation} showed that the models are able to learn semantic features of the inputs. \cite{3d-self-supervised-methods} adapted five SSL methods to 3D medical volumes (contrastive predictive coding, relative patch location, jigsaw puzzles, rotation and exemplar learning) and showed improvements when labelled data were scarce. We opted for rotation learning as it matched our purposes, was designed for using the whole volume patch, instead of splits, and showed good results across all segmenataion experiments.
+
+Other families include contrastive instance discrimination such as SimCLR and MoCo \cite{Chen2020simclr, He2020moco}, image restoration in Models Genesis \cite{Zhou2021genesis} and supervised transfer from segmentation in Med3D \cite{Chen2019med3d}. 3D residual networks \cite{He2016resnet, 3dresnet} are used as the backbone for most of these cases.
 
 \subsubsection{CT foundation models}
 
-Foundation models are large models pretrained on broad data and adapted to many downstream tasks \cite{Bommasani2021foundation}; in medicine they are expected to help most where labelled data are scarce \cite{Moor2023gmai}. The Foundation Model for Cancer Imaging Biomarkers (FMCIB) is a 3D ResNet-50 encoder trained with contrastive self-supervised learning, a modified SimCLR \cite{Chen2020simclr}, on 11,467 CT lesions from DeepLesion \cite{Pai2024fmcib, Yan2018deeplesion}. Pai et al. evaluated it on lesion site classification, lung nodule malignancy and NSCLC prognosis. Models built on its features beat supervised training and other pretrained encoders, especially when training data were limited, were more stable under input perturbations, and were associated with immune-related biology \cite{Pai2024fmcib}. The weights are public \cite{FMCIBweights} and the network is built with MONAI \cite{Cardoso2022monai}. Newer CT foundation models are trained on far more data: CT-FM on about 148,000 CT scans from the Imaging Data Commons \cite{Pai2025ctfm}, and Merlin pairs 3D CT with radiology reports \cite{Blankemeier2024merlin}.
+
+Foundation models are large models pretrained on big amounts of data, which are applicable to a variety of downstream tasks. Specifically in medicine, \cite{Moor2023gmai} predicted that foundation models, extended into generalist medical artificial intelligence models will be useful in  many applications, including those where labelled data are scarce. A comprehensive survey of foundation models, their applications, impact and risks has been conducted by \cite{Bommasani2021foundation}. 
+
+\cite{Pai2024fmcib} developed a foundation model for cancer imaging biomarker discovery, which is a 3D ResNet-50 encoder trained with contrastive self-supervised learning. 11,467 unlabelled CT lesions were used from DeepLesion \cite{Yan2018deeplesion}. Then the model was evaluated on lesion site classification, lung nodule malignancy and NSCLC prognosis. Models built on its features beat supervised training and other pretrained encoders, especially when training data were small in size, also were more stable and showed an enrichment pattern of immune-associated pathways. The weights are available publically \cite{FMCIBweights}. \todo{should I try using these better ones} Newer CT foundation models have been developed, which are trained on far more data, such as CT-FM \cite{Pai2025ctfm}, which was trained on about 148,000 CT scans.
 
 \subsubsection{Pretraining on expression}
 
-Masked modelling trains a network to fill in hidden parts of its input. It is the pretraining objective of BERT \cite{Devlin2019bert} and of masked autoencoders for images \cite{He2022mae}. Single-cell foundation models apply the same idea to genes: Geneformer was pretrained on about 30 million single-cell transcriptomes \cite{Theodoris2023geneformer}, scGPT on over 33 million cells \cite{Cui2024scgpt} and scFoundation on about 50 million \cite{Hao2024scfoundation}. For bulk tumor expression, autoencoders trained on TCGA learn compact latent spaces \cite{Way2018tybalt}.
+A landmark study by \cite{Devlin2019bert} developed BERT, a transformer encoder model which is designed to pretrain deep bidirectional representations from
+unlabeled text by jointly conditioning on both
+left and right context, essentially training the network to fill in hidden parts of its input. \cite{He2022mae} uses the same pretraining objective for masked autoencoders for computer vision. Single-cell foundation models have been developed, which apply the same principle on genes. \cite{Theodoris2023geneformer, Cui2024scgpt, Hao2024scfoundation} were pretrained on millions of single-cell transcriptomes, and have been shown to perform well on multitude of downstream applications. 
 
-\subsubsection{Cross-modal alignment and residual learning}
+TCGA genomic measurements have been used in unsupervised pretraining of a Variational Autoencoder model, which learned to compress tumors into a lower dimensional space, acting somewhat like a nonlinear dimensionality
+reduction algorithm \cite{Way2018tybalt}.
 
-CLIP aligned images with text by contrastive learning in a shared embedding space \cite{Radford2021clip}, which allows a model of one modality to be trained against a representation learned on another. ReZero showed that a residual branch initialised at zero lets a network start from the identity and move away from it only as training supports \cite{Bachlechner2021rezero}. When a new marker is added to an established clinical model, the relevant question is its incremental value over that model, not its performance on its own \cite{Pencina2008}.
+% \subsubsection{Cross-modal alignment and residual learning}
+
+% CLIP aligned images with text by contrastive learning in a shared embedding space \cite{Radford2021clip}, which allows a model of one modality to be trained against a representation learned on another. ReZero showed that a residual branch initialised at zero lets a network start from the identity and move away from it only as training supports \cite{Bachlechner2021rezero}. When a new marker is added to an established clinical model, the relevant question is its incremental value over that model, not its performance on its own \cite{Pencina2008}.
+
+\todo[inline]{makes sense to include this line in methods: When a new marker is added to an established clinical model, the relevant question is its incremental value over that model, not its performance on its own \cite{Pencina2008}}
 
 \subsection{Datasets}\label{lit-datasets}
 
