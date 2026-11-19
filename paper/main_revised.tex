@@ -219,7 +219,7 @@ A NSCLC Radiogenomics dataset was developed by \cite{Bakr2018-wf}, containing a 
 
 TCGA provides RNA-seq of lung adenocarcinoma and squamous cell carcinoma \cite{TCGA2014luad, TCGA2012lusc, Weinstein2013pancan}, which are distributed through the Genomic Data Commons \cite{Grossman2016gdc} and the UCSC Xena platform \cite{Goldman2020xena} with GENCODE gene annotation \cite{Frankish2021gencode}. These datasets do not have accompanying CT data. 
 
-LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule annotations by four radiologists \cite{Armato2011lidc, lungidridataset}. NSCLC-Radiomics is another public CT dataset, which includes CT with tumor segmentations of 422 NSCLC patients \cite{Aerts2014decoding, lung1dataset}.
+LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule annotations by four radiologists \cite{Armato2011lidc, lungidridataset}. NSCLC-Radiomics is also a public CT dataset, which includes CT with tumor segmentations of 422 NSCLC patients \cite{Aerts2014decoding, lung1dataset}.
 
 
 % and DeepLesion, 32,735 lesions on CT from 4,427 patients \cite{Yan2018deeplesion}.
@@ -233,7 +233,7 @@ LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule 
 
 \subsection{The main dataset}\label{the-main-dataset}
 
-The GSE103584 dataset \cite{Bakr2018-wf} includes CT scans of 130 diagnosed NSCLC patients available in DICOM format, paired with nodule segmentation data, RNA expression data obtained from RNA sequencing of tumor excision samples, clinical data including smoking history, survival, recurrence status, histology, histopathological grading and pathological TNM staging, and semantic annotations in accordance with the AIM template \cite{Channin2009aim, Bakr2018-wf}. Of those 130 patients, 13 were excluded because of missing features or segmentation data, leaving 117 patients.
+The GSE103584 dataset \cite{Bakr2018-wf} includes CT scans of 130 diagnosed NSCLC patients available in DICOM format, nodule segmentation data, RNA expression data of the tumor excision samples, clinical data including smoking history, survival, recurrence status, histology, histopathological grading and pathological TNM staging, and semantic annotations in accordance with the AIM template \cite{Channin2009aim, Bakr2018-wf}. Of those 130 patients, 13 were excluded because of missing features or segmentation data, leaving 117 patients.
 
 AIM files were compiled into a single sheet of data containing semantic features and clinical data of all included patients. The nodule segmentations were extracted from the segmentation files and aligned in all axes to the CT scans using the metadata stored in the DICOM headers. Next, the maximum extent of the nodule segmentation along the three axes was measured, and a margin was added to it. This padded value defined the side length of a cubic bounding box, centered on the centroid of the segmentation's bounding rectangle. The CT and mask inside this box were resampled to $64^3$ voxels, with the CT clipped to a lung window (centre $-600$ HU, width 1500 HU).
 
@@ -264,16 +264,12 @@ To incorporate well-defined and computable features of the lesions, PyRadiomics 
 \begin{itemize}
     \item First Order Statistics (18 features)
     \item Shape-based (3D) (14 features)
-    \item Gray Level Co-occurrence Matrix \cite{Haralick1973glcm} (24 features)
-    \item Gray Level Run Length Matrix \cite{Galloway1975glrlm} (16 features)
-    \item Gray Level Size Zone Matrix \cite{Thibault2013glszm} (16 features)
-    \item Neighbouring Gray Tone Difference Matrix \cite{Amadasun1989ngtdm} (5 features)
+    \item Gray Level Co-occurrence Matrix (24 features)
+    \item Gray Level Run Length Matrix (16 features)
+    \item Gray Level Size Zone Matrix (16 features)
+    \item Neighbouring Gray Tone Difference Matrix (5 features)
 \end{itemize}
 Radiomic features were scaled with a robust scaler fitted on the training patients of each fold.
-
-\subsection{FMCIB features}\label{fmcib-features}
-
-As a second, pretrained description of the CT, features were extracted with FMCIB \cite{Pai2024fmcib}. Following FMCIB's own preprocessing, a 50\,mm cube at 1\,mm isotropic spacing was cropped around the centroid of each tumor mask and its intensities were scaled as $(\text{HU} + 1024)/3072$. Unlike the $64^3$ patch, which resizes the tumor bounding box to a fixed grid, this crop keeps the absolute tumor size. The network was rebuilt with MONAI \cite{Cardoso2022monai} and the published weights \cite{FMCIBweights} were loaded unchanged, giving one 4,096-dimensional vector per tumor. Within each fold the vectors are standardised and reduced to 16 principal components fitted on the training patients; 16 components explain about 80\% of the variance. As a plausibility check, the first component correlates with log tumor volume ($|r| = 0.74$). Tumors larger than 50\,mm fill the whole crop (two patients), so their outline is not visible to FMCIB.
 
 \subsection{Feature grouping}\label{feature-selection-and-grouping}
 
@@ -287,7 +283,15 @@ For the neural models, features are grouped into tokens. Each PyRadiomics class 
     \item Associated Findings (13 features)
     \item Internal Emphysema (6 features)
 \end{itemize}
-The first three groups are referred to as clinical features (age, sex, smoking status, histology, lymphovascular and pleural invasion, percentage of ground glass, EGFR/KRAS/ALK mutation status); the other four are semantic CT features. The 16 FMCIB components form one further group when they are used.
+The first three groups are referred to as clinical features (age, sex, smoking status, histology, lymphovascular and pleural invasion, percentage of ground glass, EGFR/KRAS/ALK mutation status). The rest are semantic CT features. The 16 FMCIB components form one further group when they are used.
+
+\subsection{FMCIB features}\label{fmcib-features}
+
+The FMCIB \cite{Pai2024fmcib} foundation model was used as CT encoder in one of our models. The idea is to bring non-linear, deep features pre-learned from thousands of CT lesions into our model, to partially overcome the small size of the GSE103584 cohort. 
+
+CT volumes were preprocessed in the same fashion as FMCIB's own preprocessing was done. 50\,mm cube at 1\,mm isotropic spacing was cropped around the centroid of each tumor mask. The intensities were then scaled with $(\text{HU} + 1024)/3072$. The absolute size of the tumor is preserved. Two of the 117 CT volumes in the cohort had tumors larger than the 50\,mm crop, causing some parts of the tumor to be excluded from the resulting volume. 
+
+The network was rebuilt with MONAI \cite{Cardoso2022monai} and the published weights \cite{FMCIBweights} were loaded unchanged. The model outputs one 4,096-dimensional vector per tumor. \todo{I don't understand this} Within each fold the vectors are standardised and reduced to 16 principal components fitted on the training patients. The 16 components explain about 80\% of the variance. As a plausibility check, the first component correlates with log tumor volume ($|r| = 0.74$).
 
 \subsection{Compute and library specifications}
 
