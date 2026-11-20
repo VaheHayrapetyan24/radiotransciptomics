@@ -250,9 +250,9 @@ This per-fold method of HVG selection resulted in slight difference of the selec
 
 \subsection{TCGA expression data}\label{tcga-data}
 
-We kept one primary tumor sample per patient from TCGA-LUAD and TCGA-LUSC RNA-seq  \cite{TCGA2014luad, TCGA2012lusc}. This left us with 1,017 samples of data. We mapped ensembl identifiers to gene symbols with the GENCODE v36 annotation \cite{Frankish2021gencode}. Any duplicated symbols were de-duplicated by keeping the identifier with the highest mean. Next, in order to harmonise TCGA with GSE103584, we converted the Xena $\log_2(\text{FPKM}+1)$ values back to linear FPKM. To mimic the NA values in GSE103584, which we set to 0, we set all the values from TCGA to 0 that were below the smallest detected GSE103584 value. Then the same $\log_{10}(x+1)$ transform was applied, and each gene was standardised within each of the two datasets. This removes gene-wise differences in location and scale between the two platforms \cite{Leek2010batch} but not more complex batch effects \cite{Johnson2007combat}.
+We kept one primary tumor sample per patient from TCGA-LUAD and TCGA-LUSC RNA-seq  \cite{TCGA2014luad, TCGA2012lusc}. This left us with 1,017 samples of data. We mapped ensembl identifiers to gene symbols with the GENCODE v36 annotation \cite{Frankish2021gencode}. Any duplicated symbols were de-duplicated by keeping the identifier with the highest mean. Next, in order to harmonise TCGA with GSE103584, we converted the Xena $\log_2(\text{FPKM}+1)$ values back to linear FPKM. To mimic the NA values in GSE103584, which we set to 0, we set all the values from TCGA to 0 that were below the smallest detected GSE103584 value. Then the same $\log_{10}(x+1)$ transform was applied, and each gene was standardised within each of the two datasets. This removes gene-wise differences in location and scale between the two platforms \cite{Leek2010batch} but not more complex batch effects \cite{Johnson2007combat}.TCGA has no matching CT, in this thesis it is only used for the gene expression data (Sections~\ref{sec:tcga-axes} and \ref{sec:pretrain-decoder}).
 
-TCGA has no matching CT, in this thesis it is only used for the gene expression data (Sections~\ref{sec:tcga-axes} and \ref{sec:pretrain-decoder}).
+Wherever TCGA expression is used (Sections~\ref{sec:tcga-axes} and \ref{sec:pretrain-decoder}), it is restricted to the same genes as GSE103584 and standardised separately. Each gene $g$ is z-scored with its mean $\mu_g$ and standard deviation $\sigma_g$ over all 1,017 TCGA samples, $z_g = (x_g - \mu_g)/\sigma_g$. TCGA statistics are never mixed with GSE103584 statistics. TCGA is not split by fold because it contains none of the GSE103584 patients, so only the gene list changes from fold to fold.
 
 \subsection{CT pretraining datasets}\label{pretraining-datasets}
 
@@ -306,34 +306,44 @@ AI tools were partially used in this work to help generate code and text. All AI
 
 \section{Models}\label{sec:models}
 
-We compare three models (Table~\ref{tab:compared_models}). All three predict the standardised expression $Y \in \mathbb{R}^{n \times G}$ of the $G$ selected genes for $n$ patients. They differ in their inputs and in how much structure they borrow from TCGA.
+We have developed three models (Table~\ref{tab:compared_models}), all of which predict the standardised expression $Y \in \mathbb{R}^{n \times G}$ of the $G$ selected genes for $n$ patients.They differ in their inputs, architecture and in how much structure they borrow from TCGA.
 
 \begin{enumerate}
     \item \textbf{Clinical low-rank baseline.} A linear model from clinical features onto 20 fixed TCGA expression axes (Section~\ref{sec:tcga-axes}).
-    \item \textbf{Transformer with a pretrained gene decoder.} A transformer encoder over feature-group tokens and a CNN image token, with a gene decoder pretrained on TCGA expression (Section~\ref{sec:transformer-decoder}).
+    \item \textbf{Transformer with a pretrained gene decoder.} A transformer encoder over feature-group tokens and a CNN image token, with a gene decoder pretrained on TCGA expression, and a CNN encoder pretrained on CT scans from LIDC-IDRI and NSCLC-raiomics datasets (Section~\ref{sec:transformer-decoder}).
     \item \textbf{Low-rank residual model with FMCIB.} The baseline's prediction plus a small network on imaging features and FMCIB components, which predicts a correction on the same 20 TCGA axes (Section~\ref{sec:lowrank-fmcib}).
 \end{enumerate}
 
 \subsection{Clinical low-rank baseline}\label{sec:tcga-axes}
 
-Tumor expression is strongly structured, so a few axes describe much of it \cite{Alter2000svd, Brunet2004metagenes}. We estimate these axes on TCGA, which is about nine times larger than the main dataset. For the $G$ genes of a fold, TCGA expression is standardised per gene and the top $k = 20$ principal axes are computed. Stacking them gives $W \in \mathbb{R}^{k \times G}$ with orthonormal rows. A patient's expression is summarised by its scores on these axes, $s = W y \in \mathbb{R}^{k}$.
+Tumor gene expression is strongly structured, so we opted for selecting a few axes which describe most of it \cite{Alter2000svd, Brunet2004metagenes}. TCGA cohort has 1,017 samples, which is about 9 times larger than the main GSE103584 dataset. We used it for estimating the principal axes. For the selected $G$ genes (present in both TCGA and GSE103584) in each fold, the TCGA expression values are standardised per gene (Section~\ref{gene-selection})
 
+ We estimate these axes on TCGA, which is about nine times larger than the main dataset. For the $G$ genes of a fold, TCGA expression is standardised per gene (Section~\ref{tcga-data}), so each TCGA sample becomes a $G$-dimenstional vector. The principal axes are found by principal component analysis (PCA). We selected the top 20 axes with the largest variance. Each axis itself is a vector of weights with length $G$. So we're left with $k=20$ orthonormal rows of weights, $W \in \mathbb{R}^{k \times G}$. Essentially each vector here can be interpreted as a metagene. Each patient's expression is summarised by its scores on these axes, $s = W y \in \mathbb{R}^{k}$.
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/baseline.tex}}\\[4pt]
-\resizebox{\textwidth}{!}{\modellegend}
-\caption{Clinical low-rank baseline. The 20 principal axes $W$ of TCGA lung expression are fixed; a ridge regression per axis predicts a patient's scores on them from clinical features, and the scores are projected back to the $G$ genes.}
+\resizebox{0.7\textwidth}{!}{
+    \begin{tikzpicture}
+        \node[data, minimum height=4mm, minimum width=6mm] (l1) {};
+        \node[right=1mm of l1, font=\scriptsize] (t1) {data};
+        \node[train, minimum height=4mm, minimum width=6mm, right=3mm of t1] (l2) {};
+        \node[right=1mm of l2, font=\scriptsize] (t2) {trained on GSE103584};
+        \node[tcga, minimum height=4mm, minimum width=6mm, right=3mm of t2] (l3) {};
+        \node[right=1mm of l3, font=\scriptsize] (t4) {fixed, from TCGA};
+    \end{tikzpicture}
+}
+\caption{Clinical low-rank baseline. The 20 principal axes $W$ of TCGA lung expression are fixed, then a ridge regression per axis predicts a patient's scores on them from clinical features. Finally the scores are projected back to the $G$ genes.}
 \label{fig:baseline_architecture}
 \end{figure}
 
-The baseline (Figure~\ref{fig:baseline_architecture}) predicts the scores from the clinical features $x \in \mathbb{R}^{p}$ with one ridge regression \cite{Hoerl1970ridge} per axis,
+The baseline (Figure~\ref{fig:baseline_architecture}) predicts the scores from the clinical features $x \in \mathbb{R}^{p}$ with one ridge regression per axis,
 $$\hat{s}_j = \beta_j^\top x + b_j, \qquad j = 1, \dots, k,$$
-where each penalty is chosen by leave-one-out cross-validation on the training patients, and maps them back to genes,
+where each penalty is chosen by leave-one-out cross-validation on the training patients \cite{Pedregosa2011sklearn}. Then the scores are mapped back to the genes,
 $$\hat{y} = W^\top \hat{s}.$$
-This is reduced-rank regression \cite{Izenman1975rrr} with the gene axes fixed in advance from an external cohort, and the linear counterpart of the metagene approach of \cite{Gevaert2012nsclc} and \cite{Zhou2018map}. Axes that the clinical features cannot predict are shrunk towards 0 by their own penalty. In a nested cross-validation over $k \in \{5, \dots, 50\}$, the choice of $k$ changed the result by at most 0.004 in mean per-gene $r$, so $k = 20$ was kept.
+This is reduced-rank regression \cite{Izenman1975rrr} where the gene axes are selected upfront from an external cohort. This is the linear part of the metagene approach from \cite{Gevaert2012nsclc} and \cite{Zhou2018map}. We conducted experiments with the choice of the $k$ value  $\in \{5, \dots, 50\}$. At most the mean per-gene $r$ was changed by 0.004, so $k = 20$ was kept.
 
-The same model was also fitted with other inputs (semantic and radiomic features, all features) and with axes estimated on the fold's own training patients instead of TCGA, and was compared with a plain per-gene ridge regression. On the 1,765 shared genes, the clinical model with TCGA axes was the best of these baselines and is used as the reference model in Section~\ref{results}.
+We also experimented with fitting the same model with other inputs (semantic and radiomic features, all features), and also estimated the axes on the fold's training patients intead of TCGA. The model presented performed best on 1,765 shared genes (out of 2,000), so it was kept as a baseline, and the other two models are compared to it (Section~\ref{results}).
 
 \subsection{Transformer with a pretrained gene decoder}\label{sec:transformer-decoder}
 
