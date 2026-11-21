@@ -502,31 +502,9 @@ For each tumor, 50\% of the genes are masked (Figure~\ref{fig:pretraining}b). Th
 
 \subsection{Training on the main dataset}\label{sec:training}
 
-All models are evaluated with 5-fold patient-level cross-validation (seed 42). Every model trains on the same patients in each fold, and all preprocessing (gene filtering, HVG selection, scaling, FMCIB PCA, TCGA axes) is fitted on the training patients of the fold. With 117 patients, each fold has about 94 training and 23 test patients. No validation split is used: there is no early stopping and no hyperparameter selection on the test folds \cite{Varma2006cv}. Every network is trained for a fixed 150 epochs and the final weights are evaluated.
+All models are evaluated with 5-fold patient-level cross-validation. Every model trains on the same patients in each fold, and all preprocessing (gene filtering, HVG selection, scaling, FMCIB PCA, TCGA axes) is fitted only on the training patients of the fold. Each fold has about 94 training and 23 test patients. We don't use a validation split as the training set per fold was already very limited. Hence we don't use early stopping and no hyperparameter selection on the test folds. Every network is trained for a fixed 150 epochs and the final weights are evaluated.
 
-The neural models use AdamW with a linear warm-up over the first 10\% of steps followed by cosine decay, and gradient clipping at norm 1.0 (Table~\ref{tab:training_specs}).
-
-\begin{table}[!htbp]
-\centering
-\caption{Training hyperparameters of the neural models.}
-\label{tab:training_specs}
-\begin{tabular}{lll}
-\toprule
-\textbf{Hyperparameter} & \textbf{Transformer decoder} & \textbf{Low-rank FMCIB} \\
-\midrule
-Optimizer & AdamW & AdamW \\
-Learning rate & $5\times10^{-5}$ & $5\times10^{-5}$ \\
-Weight decay & $1\times10^{-4}$ & $1\times10^{-2}$ \\
-Schedule & 10\% warm-up, cosine & 10\% warm-up, cosine \\
-Epochs & 150 & 150 \\
-Batch size & 16 (last incomplete batch dropped) & 32 (all patients used) \\
-Dropout & 0.15 & 0.15 \\
-Gradient clipping (max norm) & 1.0 & 1.0 \\
-Loss weights (MSE / PCS / PCG) & 0.4 / 0.1 / 0.5 & 0.4 / 0.1 / 0.5 \\
-Alignment loss weight & 1.0 & -- \\
-\bottomrule
-\end{tabular}
-\end{table}
+The neural models use AdamW with a linear warm-up over the first 10\% of steps followed by cosine decay, and gradient clipping at norm 1.0. The whole list of hyperparameters of the neural models is presented in Table~\ref{tab:training_specs}.
 
 \subsection{Evaluation and gene prediction significance}\label{sec:evaluation}
 
@@ -727,6 +705,32 @@ In summary, routine CT combined with clinical information predicts about one in 
 
 
 \section{Appendix}
+
+
+\begin{table}[!htbp]
+\centering
+\caption{Training hyperparameters of the neural models.}
+\label{tab:training_specs}
+\begin{tabular}{lll}
+\toprule
+\textbf{Hyperparameter} & \textbf{Transformer decoder} & \textbf{Low-rank FMCIB} \\
+\midrule
+Seed      & 42    &  42   \\
+Optimizer & AdamW & AdamW \\
+Warmup    & first 10\% of steps & first 10\% of steps\\
+Learning rate & $5\times10^{-5}$ & $5\times10^{-5}$ \\
+Weight decay & $1\times10^{-4}$ & $1\times10^{-2}$ \\
+Schedule & 10\% warm-up, cosine & 10\% warm-up, cosine \\
+Epochs & 150 & 150 \\
+Batch size & 16 (last incomplete batch dropped) & 32 (all patients used) \\
+Dropout & 0.15 & 0.15 \\
+Gradient clipping (max norm) & 1.0 & 1.0 \\
+Loss weights (MSE / PCS / PCG) & 0.4 / 0.1 / 0.5 & 0.4 / 0.1 / 0.5 \\
+Alignment loss weight & 1.0 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 
 \subsection{Python package versions}\label{python-package-versions}
 
