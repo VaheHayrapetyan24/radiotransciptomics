@@ -23,8 +23,8 @@
   % alignment branch (right)
   \node[data, text width=28mm]  (ytrain) at (60,-44) {Measured expression\\ \scriptsize training patients only};
   \node[frozen, text width=28mm] (rnaenc) at (60,-57) {RNA encoder\\ \scriptsize TCGA-pretrained};
-  \node[loss, text width=28mm]  (align)  at (60,-70) {Alignment loss\\ \scriptsize $\lVert\hat z - z\rVert^2$};
-  \node[loss, text width=28mm]  (lexp)   at (60,-112) {Expression loss\\ \scriptsize MSE + PCS + PCG};
+  \node[loss, text width=28mm]  (align)  at (60,-70) {Alignment loss (AL)\\ \scriptsize $\lVert\hat z - z\rVert^2$};
+  \node[loss, text width=28mm]  (lexp)   at (60,-112) {Expression loss\\ \scriptsize MSE + PCS + PCG + AL};
 
   \draw[arr] (clin.south) -- (clin.south |- tok.north);
   \draw[arr] (sem.south) -- (sem.south |- tok.north);
@@ -42,5 +42,6 @@
   \draw[arr] (ytrain) -- (rnaenc);
   \draw[darr] (rnaenc) -- node[right, dim] {target $z$} (align);
   \draw[darr] (lat) -- (align);
+  \draw[darr] (align) -- (lexp);
   \draw[darr] (y) -- (lexp);
 \end{tikzpicture}

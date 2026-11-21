@@ -354,22 +354,33 @@ The CT image encoder part of it is pretrained by 3D rotation prediction on publi
 \begin{figure}[!htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/transformer.tex}}\\[4pt]
-\resizebox{\textwidth}{!}{\modellegend}
-\caption{Transformer with pretrained image encoder and gene decoder. Feature groups are embedded by the tokenizer (Figure~\ref{fig:tokenizer_architecture}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). A transformer encoder layer mixes the 14 tokens, a latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder, and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's measured expression.}
+\resizebox{0.8\textwidth}{!}{
+    \begin{tikzpicture}
+        \node[data, minimum height=4mm, minimum width=6mm] (l1) {};
+        \node[right=1mm of l1, font=\scriptsize] (t1) {data};
+        \node[train, minimum height=4mm, minimum width=6mm, right=3mm of t1] (l2) {};
+        \node[right=1mm of l2, font=\scriptsize] (t2) {trained on GSE103584};
+        \node[frozen, minimum height=4mm, minimum width=6mm, right=3mm of t2] (l3) {};
+        \node[right=1mm of l3, font=\scriptsize] (t3) {pretrained, frozen};
+        \node[loss, minimum height=4mm, minimum width=6mm, right=3mm of t3] (l4) {};
+        \node[right=1mm of l4, font=\scriptsize] (t4) {loss};
+    \end{tikzpicture}%
+}
+\caption{Transformer with pretrained image encoder and gene decoder. Feature groups are embedded by the tokenizer (Figure~\ref{fig:tokenizer_architecture}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). The transformer encoder layer encodes the 14 tokens. Then, the latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder, and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's actual expression.}
 \label{fig:transformer_architecture}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/tokenizer.tex}}
-\caption{Radiomic Tokenizer. Every feature group has its own MLP projection to $d_{\text{model}} = 256$; a learned embedding of the group index is added as positional encoding. The \textbf{Associated Findings} group is shown as an example.}
+\caption{Radiomic Tokenizer. Every feature group has its own MLP projection to $d_{\text{model}} = 256$. A learned embedding of the group index is added as positional encoding. Here the \textbf{Associated Findings} group is shown as an example.}
 \label{fig:tokenizer_architecture}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{0.85\textwidth}{!}{\input{figures/resnet.tex}}
-\caption{(a) The 3D ResNet-style image encoder, with tensor shapes (channels $\times$ spatial size) for a $64^3$ CT and mask patch. (b) The ResBlock3D block; the skip path uses a $1^3$ convolution when the stride or the number of channels changes. The encoder is pretrained by rotation prediction and frozen in the transformer.}
+\caption{(a) The 3D ResNet-style image encoder, with tensor shapes (channels $\times$ spatial size) for a $64^3$ CT and mask patch pair. (b) The ResBlock3D block. The skip path uses a $1^3$ convolution because the input and output number of the channels change. The encoder is pretrained by rotation prediction and frozen in the transformer.}
 \label{fig:resnet_architecture}
 \end{figure}
 
@@ -395,7 +406,7 @@ With these settings the model has 6.9M parameters in total.
 
 \begin{table}[!htbp]
 \centering
-\caption{Transformer with pretrained image encoder and gene decoder: architecture specifications.}
+\caption{Transformer with pretrained image encoder and gene decoder architecture specifications.}
 \label{tab:model_specs}
 \begin{tabular}{ll}
 \toprule
