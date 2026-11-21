@@ -432,39 +432,39 @@ Output dimension & 2,000 (highly variable genes) \\
 
 \subsection{Low-rank residual model with FMCIB}\label{sec:lowrank-fmcib}
 
-The third model (Figure~\ref{fig:residual_architecture}) asks what CT adds to the clinical baseline. It keeps the baseline's prediction $\hat{y}_{\text{clin}}$ as a fixed offset and learns only a correction on the same TCGA axes:
+With he third model (Figure~\ref{fig:residual_architecture}) we aim to build on the clinical baseline's result, and see whether the CT data improves it. The model uses the clinical baseline's prediction $\hat{y}_{\text{clin}}$ as a fixed offset, and learns to correct the output on the same TCGA axes.
+
 $$\hat{y} = \hat{y}_{\text{clin}} + W^\top \big(\sigma \odot f_\theta(x_{\text{img}})\big),$$
-where $f_\theta$ is a small network that outputs $k = 20$ scores, $\sigma \in \mathbb{R}^{k}$ is the training-set standard deviation of the residual scores $W(y - \hat{y}_{\text{clin}})$ on each axis, and $x_{\text{img}}$ are the imaging inputs. The network therefore only gets credit for expression the clinical model misses, a direct test of incremental value over an established clinical model \cite{Pencina2008}.
+
+where $f_\theta$ is a small network that outputs $k = 20$ scores, $\sigma \in \mathbb{R}^{k}$ is the training-set standard deviation of the residual scores $W(y - \hat{y}_{\text{clin}})$ on each axis, and $x_{\text{img}}$ are the imaging inputs. 
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{0.95\textwidth}{!}{\input{figures/residual.tex}}\\[4pt]
 \resizebox{\textwidth}{!}{\modellegend}
-\caption{Low-rank residual model with FMCIB. The clinical baseline gives a fixed offset. A small network on the imaging tokens (semantic groups, PyRadiomics groups and 16 FMCIB components) predicts a correction on the same 20 TCGA axes; its last layer starts at zero, so training starts from the clinical prediction.}
+\caption{Low-rank residual model with FMCIB. The clinical baseline gives a fixed offset. A small network on the imaging tokens (semantic groups, PyRadiomics groups and 16 FMCIB components) predicts a correction on the same 20 TCGA axes. The last layer is set to zero at start, so training starts from the clinical prediction.}
 \label{fig:residual_architecture}
 \end{figure}
 
-\paragraph{Offset.} For test patients the offset is the clinical baseline fitted on all training patients, so the offset alone reproduces the baseline exactly. For training patients it is cross-fitted with 5 inner folds, so each training patient's offset comes from a model that did not see them. An in-sample offset would leave training residuals smaller than test residuals, and the network would learn to undo the offset's overfit.
+\paragraph{Offset.} For test patients the offset is the clinical baseline fitted on all training patients, so the offset alone reproduces the baseline exactly. For training patients it is cross-fitted with 5 inner folds, so each training patient's offset comes from a model that did not see them.
 
-\paragraph{Inputs.} The network sees only imaging: the four semantic CT groups, the six PyRadiomics groups and the 16 FMCIB components, 11 tokens in total. The clinical groups are used only by the offset.
+\paragraph{Inputs.} The network part of the model only sees data from imaging, either included in the main dataset or computed by us. These features are the four semantic CT groups (location, morphology, associated findings, emphysema), the six PyRadiomics groups (first order, shape, GLCM, GLRLM, GLSZM, NGTDM) and the 16 FMCIB components from the CT, 11 tokens in total. The clinical groups are used only by the offset.
 
 \paragraph{Network.} Each group is projected to $d_{\text{model}} = 64$ by Linear $\rightarrow$ LayerNorm. One transformer encoder layer (4 heads, feed-forward width 128) mixes the tokens, which are then averaged, normalised and mapped by a linear layer to the 20 scores. The output layer is initialised at zero, so training starts exactly at the clinical prediction, as in the zero-initialised residual branch of ReZero \cite{Bachlechner2021rezero}. The model has 48k trainable parameters.
 
-\paragraph{Shuffled-imaging control.} To check that any gain comes from the imaging itself, each configuration was also trained with imaging inputs permuted between patients (one random derangement applied to the semantic, radiomic and FMCIB features together), keeping clinical features and expression paired.
+\paragraph{Shuffled-imaging control.} To check that any gain comes from the imaging itself, each configuration was also trained with imaging inputs shuffled between patients. The clinical and expression data were kept aligned.
 
-\paragraph{Design choices.} The configuration was reached by an ablation in which each step was run with its shuffled twin: replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval, so the attention layer is not essential to this model.
+\paragraph{Design choices.} We reached this configuration by an ablation, where we ran each configuration along with the shuffled version. We experimented with replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval, so we concluded that the attention layer is not essential to this model.
 
 
 \subsection{Loss function}\label{sec:loss}
 
-Both neural models are trained with a compound loss consisting of a weighted sum of the mean squared error (MSE), a Pearson correlation loss per gene (PCG) and a Pearson correlation loss per sample (PCS):
+The neural models are trained with a compound loss consisting of a weighted sum of the mean squared error (MSE), a Pearson correlation loss per gene (PCG) and a Pearson correlation loss per sample (PCS):
 $$\mathcal{L} = w_1\mathcal{L}_{\text{MSE}} + w_2\mathcal{L}_{\text{PCS}} + w_3\mathcal{L}_{\text{PCG}}, \qquad (w_1, w_2, w_3) = (0.4, 0.1, 0.5).$$
-The main optimisation target is PCG, with the goal of obtaining a set of genes that are well predicted across patients. MSE keeps the outputs close to the actual expression values, and PCS nudges the model to learn the expression profile of each patient. For $y, \hat{y} \in \mathbb{R}^{N_{\text{samples}} \times N_{\text{genes}}}$,
+Our main optimisation target is PCG, with the goal of obtaining a set of genes that are well predicted across patients. MSE keeps the outputs close to the actual expression values, and PCS nudges the model to learn the expression profile of each patient. For $y, \hat{y} \in \mathbb{R}^{N_{\text{samples}} \times N_{\text{genes}}}$,
 $$\mathcal{L}_{\text{Pearson}}(a, b) = 1 - \frac{1}{n}\sum_{j=1}^{n} \frac{\sum_{i=1}^{m}{(a_{ij} - \bar{a}_{\cdot j})(b_{ij} - \bar{b}_{\cdot j})}}{\sqrt{\sum_{i=1}^{m}{(a_{ij} - \bar{a}_{\cdot j})^2}} \sqrt{\sum_{i=1}^{m}{(b_{ij} - \bar{b}_{\cdot j})^2}} + \epsilon} , \qquad a,b \in \mathbb{R}^{m \times n},$$
 $$\mathcal{L}_{\text{PCG}} = \mathcal{L}_{\text{Pearson}}(y, \hat{y}), \qquad \mathcal{L}_{\text{PCS}} = \mathcal{L}_{\text{Pearson}}(y^\top, \hat{y}^\top),$$
-with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the alignment loss is added with weight 1. For the residual model, the loss is computed on the total prediction, offset included.
-
-
+with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the alignment loss is also added with weight 1. For the residual model, the loss is computed on the total prediction.
 
 
 \section{Training}

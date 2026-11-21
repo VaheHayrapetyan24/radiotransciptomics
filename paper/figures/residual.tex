@@ -1,8 +1,8 @@
 % Low-rank residual model with FMCIB (coordinates in mm)
 \begin{tikzpicture}[x=1mm, y=1mm]
   % imaging inputs
-  \node[data, text width=32mm] (sem)  at (-28,0) {Semantic CT groups (4)\\ \scriptsize location, morphology,\\ associated findings, emphysema};
-  \node[data, text width=32mm] (rad)  at (10,0)  {PyRadiomics groups (6)\\ \scriptsize first order, shape, GLCM,\\ GLRLM, GLSZM, NGTDM};
+  \node[data, text width=32mm] (sem)  at (-28,0) {4 Semantic CT groups};
+  \node[data, text width=32mm] (rad)  at (10,0)  {6 PyRadiomics groups};
   \node[data, text width=32mm] (crop) at (52,0)  {CT crop\\ \scriptsize 50\,mm cube at 1\,mm,\\ centred on the tumor mask};
   \node[frozen, text width=32mm] (fmcib) at (52,-16) {FMCIB encoder\\ \scriptsize 3D ResNet-50, 4{,}096-d};
   \node[train, text width=32mm] (pca)   at (52,-30) {Standardise + PCA\\ \scriptsize 16 components, fitted per fold};
@@ -19,6 +19,7 @@
   \node[tcga, text width=34mm] (W) at (22,-111) {TCGA axes $W^\top$\\ \scriptsize same 20 axes as the baseline};
   \node[op] (plus) at (-9,-125) {$+$};
   \node[data, text width=52mm] (y) at (-9,-137) {Expression $\hat y=\hat y_{\text{clin}}+W^\top(\sigma\odot f_\theta)$};
+  \node[loss, text width=30mm] (lexp) at (46,-137) {Expression loss\\ \scriptsize MSE + PCS + PCG,\\ on the total prediction};
 
   % clinical branch
   \node[data, text width=30mm] (clin)  at (-68,-59) {Clinical features $x$};
@@ -39,6 +40,7 @@
   \draw[arr] (W) -- (mul);
   \draw[arr] (mul) -- (plus);
   \draw[arr] (plus) -- (y);
+  \draw[darr] (y) -- (lexp);
   \draw[arr] (clin) -- (base);
   \draw[arr] (base) -- (yclin);
   \draw[arr] (yclin) |- (plus);
