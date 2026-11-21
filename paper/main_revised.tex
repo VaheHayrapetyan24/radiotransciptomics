@@ -471,22 +471,34 @@ with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the al
 
 \subsection{Pretraining the image encoder}\label{sec:pretrain-cnn}
 
-The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, which have no expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task of \cite{3d-self-supervised-methods}, based on \cite{Gidaris2018rotation}. Each input volume $x \in \mathbb{R}^{2 \times 64^3}$ has a CT channel and a tumor-mask channel, which are rotated together. The whole volume is rotated by one of 10 orientations chosen uniformly at random: the identity, or a rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ embeds the rotated volume, and a classification head (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout, twice, then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
+The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, with no RNA expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task from \cite{3d-self-supervised-methods}, which is based on \cite{Gidaris2018rotation}. Each CT volume is accompanied by it's tumor-mask, giving us two channels of volumes, $x \in \mathbb{R}^{2 \times 64^3}$. The same rotations are applied on both volumes. There are 10 orientations by which the volumes are rotated, the orientation is chosen uniformly at random. The orientations are the identity, rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Fig.~\ref{fig:resnet_architecture}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout) then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
 
 \begin{figure}[!htbp]
 \centering
-\resizebox{0.85\textwidth}{!}{\input{figures/pretraining.tex}}
-\caption{Pretraining. (a) The image encoder learns to recognise which of 10 rotations was applied to a CT and mask patch; only the encoder is kept. (b) The gene decoder and RNA encoder are trained on TCGA to reconstruct masked genes from $K=8$ latent tokens; both are then frozen in the transformer model.}
+\resizebox{0.85\textwidth}{!}{\input{figures/pretraining.tex}}\\[4pt]
+\resizebox{0.7\textwidth}{!}{
+    \begin{tikzpicture}
+    \node[data, minimum height=4mm, minimum width=6mm] (l1) {};
+    \node[right=1mm of l1, font=\scriptsize] (t1) {data};
+    \node[train, minimum height=4mm, minimum width=6mm, right=3mm of t1] (l2) {};
+    \node[right=1mm of l2, font=\scriptsize] (t2) {pretrained on pretraining datasets};
+    \node[loss, minimum height=4mm, minimum width=6mm, right=3mm of t2] (l3) {};
+    \node[right=1mm of l3, font=\scriptsize] (t3) {loss};
+  \end{tikzpicture}%
+}
+\caption{Pretraining. (a) The image encoder learns to recognise which of 10 rotations was applied to a CT and mask patch. Only  $f_\theta$ is kept after pretraining. (b) The gene decoder and RNA encoder are trained on TCGA to reconstruct masked genes from $K=8$ latent tokens. Both are then frozen in the transformer model.}
 \label{fig:pretraining}
 \end{figure}
 
-Rotation prediction mostly rewards orientation and shape cues, and the $64^3$ resizing removes the absolute tumor size. These limitations motivated the use of FMCIB features in the low-rank model (Section~\ref{fmcib-features}).
+% Rotation prediction mostly rewards orientation and shape cues, and the $64^3$ resizing removes the absolute tumor size. These limitations motivated the use of FMCIB features in the low-rank model (Section~\ref{fmcib-features}).
 
 \subsection{Pretraining the gene decoder on TCGA}\label{sec:pretrain-decoder}
 
-TCGA has about 1,000 lung tumors with RNA-seq but no CT. We therefore pretrain only the gene side of the transformer on TCGA expression, as a masked-expression autoencoder \cite{He2022mae}, an approach also used by single-cell foundation models \cite{Theodoris2023geneformer, Cui2024scgpt}.
+TCGA includes RNA-seq for 1,047 lung tumors without CT data. We pretrained the gene side of the transformer on TCGA data as a masked-expression autoencoder \cite{He2022mae}. This approach is also used by single-cell foundation models \cite{Theodoris2023geneformer, Cui2024scgpt}.
 
-The gene vocabulary consists of the 4,000 most variable TCGA genes that pass the detection filter and whose symbol also appears in GSE103584; only GSE103584 gene names are used, never its values, so nothing from the test folds enters pretraining. For each tumor, 50\% of the genes are masked (Figure~\ref{fig:pretraining}b). An RNA encoder receives $[x \odot m,\ m]$, the masked expression and the mask, and compresses it into $K = 8$ latent tokens. The gene decoder of Section~\ref{sec:transformer-decoder} reconstructs expression from these tokens, and the loss is the MSE on the masked genes only. Each step decodes a random subset of 1,000 vocabulary genes, which keeps memory bounded; the decoder has no gene position encoding, so any subset is valid. Training runs for 300 epochs (batch size 32, AdamW, learning rate $3\times10^{-4}$, weight decay $10^{-4}$). A 10\% hold-out of TCGA patients is used for logging only.
+We compile a gene vocabulary of the 4,000 most variable TCGA genes that pass the detection filter and which also appear in GSE103584. 
+
+For each tumor, 50\% of the genes are masked (Figure~\ref{fig:pretraining}b). The RNA encoder receives the masked expression and the mask $[x \odot m,\ m]$, and compresses it into $K = 8$ latent tokens. The gene decoder (Section~\ref{sec:transformer-decoder}) reconstructs expression from these tokens, and the loss is the MSE on the masked genes only. Each step decodes a random subset of 1,000 vocabulary genes. \todo{this is kind of stupid. need to try "pretraining" during training with pos encoding using the same genes as training} The decoder has no gene position encoding, so any subset is valid. We ran the training for 300 epochs (batch size 32, AdamW, learning rate $3\times10^{-4}$, weight decay $10^{-4}$). We held out 10\% of the samples for logging purposes only.
 
 \subsection{Training on the main dataset}\label{sec:training}
 

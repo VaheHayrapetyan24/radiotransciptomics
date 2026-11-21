@@ -4,7 +4,7 @@
   \node[data, below=3mm of ta] (vol) {CT + mask patch, $2\times64^3$\\ \scriptsize LIDC-IDRI + NSCLC-Radiomics (1{,}296)};
   \node[data, below=of vol] (rot) {Rotate by one of 10 orientations\\ \scriptsize identity, or $90^\circ/180^\circ/270^\circ$ in one of 3 planes};
   \node[train, below=of rot] (f) {3D ResNet encoder $f_\theta$\\ \scriptsize kept after pretraining};
-  \node[train, below=of f] (h) {Classification head\\ \scriptsize (Linear $\rightarrow$ ReLU $\rightarrow$ BN $\rightarrow$ Dropout) $\times2$\\ $\rightarrow$ Linear, 10 classes; discarded};
+  \node[train, below=of f] (h) {Classification head\\ \scriptsize (Linear $\rightarrow$ ReLU $\rightarrow$ BN $\rightarrow$ Dropout) $\times2$\\ $\rightarrow$ Linear, 10 classes\\ discarded after pretraining};
   \node[loss, below=of h] (ce) {Cross-entropy with the applied rotation};
   \draw[arr] (vol) -- (rot);
   \draw[arr] (rot) -- (f);
