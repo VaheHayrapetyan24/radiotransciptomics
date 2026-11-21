@@ -310,7 +310,7 @@ We have developed three models (Table~\ref{tab:compared_models}), all of which p
 
 \begin{enumerate}
     \item \textbf{Clinical low-rank baseline.} A linear model from clinical features onto 20 fixed TCGA expression axes (Section~\ref{sec:tcga-axes}).
-    \item \textbf{Transformer with a pretrained gene decoder.} A transformer encoder over feature-group tokens and a CNN image token, with a gene decoder pretrained on TCGA expression, and a CNN encoder pretrained on CT scans from LIDC-IDRI and NSCLC-raiomics datasets (Section~\ref{sec:transformer-decoder}).
+    \item \textbf{Transformer with pretrained image encoder and gene decoder.} A transformer encoder over feature-group tokens and a CNN image token, with a gene decoder pretrained on TCGA expression, and a CNN encoder pretrained on CT scans from LIDC-IDRI and NSCLC-raiomics datasets (Section~\ref{sec:transformer-decoder}).
     \item \textbf{Low-rank residual model with FMCIB.} The baseline's prediction plus a small network on imaging features and FMCIB components, which predicts a correction on the same 20 TCGA axes (Section~\ref{sec:lowrank-fmcib}).
 \end{enumerate}
 
@@ -345,15 +345,17 @@ This is reduced-rank regression \cite{Izenman1975rrr} where the gene axes are se
 
 We also experimented with fitting the same model with other inputs (semantic and radiomic features, all features), and also estimated the axes on the fold's training patients intead of TCGA. The model presented performed best on 1,765 shared genes (out of 2,000), so it was kept as a baseline, and the other two models are compared to it (Section~\ref{results}).
 
-\subsection{Transformer with a pretrained gene decoder}\label{sec:transformer-decoder}
+\subsection{Transformer with pretrained image encoder and gene decoder}\label{sec:transformer-decoder}
 
-The architecture is shown in Figure~\ref{fig:transformer_architecture} and its specifications in Table~\ref{tab:model_specs}. It follows the encoder--decoder transformer of \cite{Vaswani2017AttentionIA}.
+The transformer model is based on the original encoder-decoder attention based architecture of \cite{Vaswani2017AttentionIA}. The architecture is depicted in Figure~\ref{fig:transformer_architecture}, and specifications are in Table~\ref{tab:model_specs}.
+
+The CT image encoder part of it is pretrained by 3D rotation prediction on public CT collections (Section~\ref{sec:pretrain-cnn}). The gene decoder is also pretrained as masked-expression autoencoder on TCGA (Section~\ref{sec:pretrain-decoder}).
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/transformer.tex}}\\[4pt]
 \resizebox{\textwidth}{!}{\modellegend}
-\caption{Transformer with a pretrained gene decoder. Feature groups are embedded by the tokenizer (Figure~\ref{fig:tokenizer_architecture}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). A transformer encoder layer mixes the 14 tokens, a latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder, and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's measured expression.}
+\caption{Transformer with pretrained image encoder and gene decoder. Feature groups are embedded by the tokenizer (Figure~\ref{fig:tokenizer_architecture}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). A transformer encoder layer mixes the 14 tokens, a latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder, and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's measured expression.}
 \label{fig:transformer_architecture}
 \end{figure}
 
@@ -371,25 +373,29 @@ The architecture is shown in Figure~\ref{fig:transformer_architecture} and its s
 \label{fig:resnet_architecture}
 \end{figure}
 
-\paragraph{Tokenizer.} Each feature group (Section~\ref{feature-selection-and-grouping}) is projected into a $d_{\text{model}} = 256$ dimensional token by its own small MLP, the Radiomic Tokenizer (Figure~\ref{fig:tokenizer_architecture}), in the spirit of feature tokenisers for tabular data \cite{Gorishniy2021ft}. An MLP projection gave a higher mean per-gene $r$ than a linear projection (0.202 vs.\ 0.178). A learned positional embedding is added to each token.
+\paragraph{Tokenizer.} Each feature group (Section~\ref{feature-selection-and-grouping}) is projected into a $d_{\text{model}} = 256$ dimensional token by its own Radiomic Tokenizer (Figure~\ref{fig:tokenizer_architecture}), \todo{fact check} which is similar to the feature tokenisers for tabular data \cite{Gorishniy2021ft}. The MLP projection resulted in a better mean per-gene $r$ than a linear projection (+0.024), so we kept it. The tokenizer also adds a learned positional embedding to each token.
 
-\paragraph{Image token.} The $64^3$ CT patch and tumor mask are stacked as two input channels and encoded by a 3D ResNet-style image encoder \cite{He2016resnet, 3dresnet} (Figure~\ref{fig:resnet_architecture}) into one $d_{\text{model}}$ vector, which is appended to the feature tokens. The encoder is pretrained by 3D rotation prediction (Section~\ref{sec:pretrain-cnn}) and kept frozen.
+\paragraph{Image token.} The $64^3$ CT patch and tumor mask pair are combined as two input channels and encoded by a 3D ResNet-style image encoder \cite{He2016resnet, 3dresnet} (Figure~\ref{fig:resnet_architecture}) into one $d_{\text{model}}$ vector, which is appended to the feature tokens. The encoder is pretrained by 3D rotation prediction (Section~\ref{sec:pretrain-cnn}) and kept frozen.
 
-\paragraph{Encoder.} One standard transformer encoder layer (2 heads, feed-forward width 512, GELU, dropout 0.15) mixes the tokens.
+\paragraph{Encoder.} One standard transformer encoder layer (2 heads, feed-forward width 512, GELU, dropout 0.15) encodes the tokens.
 
-\paragraph{Latent bridge.} The pretrained gene decoder expects a memory of $K = 8$ latent tokens (Section~\ref{sec:pretrain-decoder}). A Perceiver-style bridge \cite{Jaegle2021perceiver} of $K$ learned queries cross-attends to the encoder output and produces this memory.
+\paragraph{Latent bridge.} The pretrained gene decoder expects a memory of $K = 8$ latent tokens (Section~\ref{sec:pretrain-decoder}). The latent bridge, inspired by the Perceiver \cite{Jaegle2021perceiver}, cross-attends to the output of the encoder using $K$ learned queries and outputs this memory.
 
-\paragraph{Gene decoder.} Each of the $G = 2{,}000$ genes has a learned query vector, as in the object queries of DETR \cite{Carion2020detr}. One transformer decoder layer lets every gene query cross-attend to the latent memory, and a shared output head (Linear $\rightarrow$ GELU $\rightarrow$ Dropout $\rightarrow$ Linear) turns each gene's output into its predicted expression. The decoder layer and output head are initialised from TCGA pretraining and frozen; the gene queries are copied from the pretrained model by gene symbol and stay trainable.
+\paragraph{Gene decoder.} Similar to DETR \cite{Carion2020detr}, each gene here has a learned query vector. The gene queries cross-attend to the latent memory through a standard transformer decoder layer. Then the output head translates each gene's output into the predicted expression. Both the gene decoder layer and the output head are pretrained on TCGA (Section~\ref{sec:pretrain-decoder}) and the weights are frozen. The gene queries are also pretrained on TCGA, but are not frozen and are left trainable.
 
-\paragraph{Alignment loss.} During pretraining, an RNA encoder learns to compress expression into the $K$ latent tokens. For the training patients of each fold, the frozen RNA encoder applied to their measured expression gives a target $z \in \mathbb{R}^{K \times d_{\text{model}}}$ for the bridge output $\hat{z}$. The alignment loss $\mathcal{L}_{\text{align}} = \lVert \hat{z} - z \rVert^2$ gives the CT side a dense target in the decoder's latent space, a regression form of cross-modal alignment \cite{Radford2021clip}. It is added to the expression loss with weight 1.
+\paragraph{Alignment loss.} The alignment loss drives the encoder layers to match the pretrained RNA encoder's outputs, from which the pretrained gene decoder layers will be able to predict the outputs. So the pretrained RNA encoder gives a target $z \in \mathbb{R}^{K \times d_{\text{model}}}$  for the bridge output $\hat{z}$. The loss is calculated by $\mathcal{L}_{\text{align}} = \lVert \hat{z} - z \rVert^2$. It is added to the expression loss with weight 1.
 
-\paragraph{Attention maps.} Gene-to-token attention is obtained by composing the decoder's gene-to-latent attention with the bridge's latent-to-token attention, as in attention rollout \cite{Abnar2020flow}. These maps are descriptive; attention weights do not necessarily identify the inputs that drive a prediction \cite{Jain2019attention, Wiegreffe2019attention}.
+% During pretraining, an RNA encoder learns to compress expression into the $K$ latent tokens. For the training patients of each fold, the frozen RNA encoder applied to their measured expression gives a target $z \in \mathbb{R}^{K \times d_{\text{model}}}$ for the bridge output $\hat{z}$. The alignment loss $\mathcal{L}_{\text{align}} = \lVert \hat{z} - z \rVert^2$ gives the CT side a dense target in the decoder's latent space, a regression form of cross-modal alignment \cite{Radford2021clip}. It is added to the expression loss with weight 1.
+
+\todo[inline]{attention maps?}
+
+% \paragraph{Attention maps.} Gene-to-token attention is obtained by composing the decoder's gene-to-latent attention with the bridge's latent-to-token attention, as in attention rollout \cite{Abnar2020flow}. These maps are descriptive; attention weights do not necessarily identify the inputs that drive a prediction \cite{Jain2019attention, Wiegreffe2019attention}.
 
 With these settings the model has 6.9M parameters in total.
 
 \begin{table}[!htbp]
 \centering
-\caption{Transformer with pretrained gene decoder: architecture specifications.}
+\caption{Transformer with pretrained image encoder and gene decoder: architecture specifications.}
 \label{tab:model_specs}
 \begin{tabular}{ll}
 \toprule

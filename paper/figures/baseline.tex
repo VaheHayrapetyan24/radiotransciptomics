@@ -6,7 +6,7 @@
   \node[op, right=of s] (mul) {$\times$};
   \node[data, right=of mul, text width=26mm] (y) {Expression\\ $\hat y = W^\top\hat s\in\mathbb{R}^{G}$};
 
-  \node[data, below=9mm of x, text width=34mm] (tcga) {TCGA-LUAD + LUSC\\ RNA-seq ($\approx$1{,}017 tumors)};
+  \node[data, below=9mm of x, text width=34mm] (tcga) {TCGA-LUAD + LUSC\\ RNA-seq (1,017 samples)};
   \node[tcga, right=of tcga, text width=30mm] (pca) {Standardise genes,\\ PCA, keep top 20};
   \node[tcga, right=of pca, text width=20mm] (W) {Axes\\ $W\in\mathbb{R}^{20\times G}$};
 
