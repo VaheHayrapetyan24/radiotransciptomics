@@ -297,7 +297,7 @@ The network was rebuilt with MONAI \cite{Cardoso2022monai} and the published wei
 
 All computations, including data preprocessing, model pretraining and model training, were executed on a Lenovo Legion 5 15ITH6H laptop with a 12 core 11th Gen Intel Core i5-11400H CPU, 16 GB of memory and an NVIDIA GeForce RTX 3060 graphics card with 6 GB of memory, running Ubuntu 24.04.2 LTS with kernel 6.11.0-29-generic. The CUDA compiler build version was cuda\_12.0.r12.0/compiler.32267302\_0.
 
-Python 3.11.16 was used with uv 0.12.11 as the package and virtual environment manager. Networks are implemented in PyTorch \cite{Paszke2019pytorch}, linear models and PCA in scikit-learn \cite{Pedregosa2011sklearn}, and multiple-testing correction in statsmodels \cite{seabold2010statsmodels}. The complete list of Python packages is given in Appendix~\ref{python-package-versions}.
+Python 3.11.16 was used with uv 0.12.11 as the package and virtual environment manager. Networks are implemented in PyTorch \cite{Paszke2019pytorch}, linear models and PCA in scikit-learn \cite{Pedregosa2011sklearn}, and multiple-testing correction in statsmodels \cite{seabold2010statsmodels}. The complete list of Python packages is given in Appendix~\ref{par:python-package-versions}.
 
 \subsection{Use of AI tools}\label{ai-disclosure}
 
@@ -510,12 +510,9 @@ The neural models use AdamW with a linear warm-up over the first 10\% of steps f
 
 \paragraph{Pooled out-of-fold correlation.} Gene prediction is done for each patient by a fold model that never saw them. For each fold we center the predictions and the targets by subtracting each one's mean per gene. This is done to remove fold-specific offsets and allow for a fair correlation calculation. Then one Pearson correlation per gene is computed over all 117 patients. For comparison with HE2RNA \cite{he2rna}, we also report the per-gene correlation computed within each fold and averaged over folds.
 
-\paragraph{Significance.} We determined the significance of a gene prediction by using a permutation test. Patients are shuffled within folds, and the pooled correlation is recomputed for each permutation. $b$ being the number of permutations where the correlation is bigger than the observed one. And $M$ being the number of total permutations, we compute the p-value $p = p = (b + 1)/(M + 1)$ \cite{Phipson2010permutation}.
-
-
-With $b$ permuted correlations at least as large as the observed one out of $M$ permutations, the p-value is $p = (b + 1)/(M + 1)$ \cite{Phipson2010permutation}. We use $M = 400{,}000$ for 1,765 genes and $2.2$ million for the all-genes experiment, and stop permuting a gene once 20 permuted correlations have exceeded its observed value \cite{Besag1991sequential}. Holm--\v{S}id\'{a}k correction is used to control the family-wise error rate across genes. The implementation is provided by statsmodels \cite{seabold2010statsmodels}. With the raw p-values sorted in ascending order, $p_{(1)} \le \dots \le p_{(G)}$, the adjusted p-values are
+\paragraph{Significance.} We determined the significance of a gene prediction by using a permutation test. Patients are shuffled within folds, and the pooled correlation is recomputed for each permutation. $b$ being the number of permutations where the correlation is bigger than the observed one. And $M$ being the number of total permutations, we compute the p-value $p = p = (b + 1)/(M + 1)$ \cite{Phipson2010permutation}. We use $M = 400{,}000$ for 1,765 genes and $2.2$ million for the all-genes experiment, and stop permuting a gene once 20 permuted correlations have exceeded its observed value \cite{Besag1991sequential}. Holm--\v{S}id\'{a}k correction is used to control the family-wise error rate across genes. The implementation is provided by statsmodels \cite{seabold2010statsmodels}. With the raw p-values sorted in ascending order, $p_{(1)} \le \dots \le p_{(G)}$, the adjusted p-values are
 $$\tilde{p}_{(i)} = \max_{j \le i} \left[ 1 - \left(1 - p_{(j)}\right)^{G - j + 1} \right],$$
-and a gene is significant if $\tilde{p} < 0.05$. Unlike HE2RNA, which compares against an untrained network of the same architecture \cite{he2rna}, this null hypothesis keeps the model fixed and breaks the link between inputs and expression, which results in a stronger test.
+and a gene is significant if $\tilde{p} < 0.05$. Unlike HE2RNA, which compares against an untrained network of the same architecture \cite{he2rna}, this null hypothesis keeps the model fixed and breaks the link between inputs and expression, without assuming any distribution for the correlation.
 
 \paragraph{Model comparison.} To compare two models, we take the difference in their mean per-gene pooled correlation and estimate its uncertainty with a paired patient bootstrap. For each fold we draw the same amount of of patients with replacement from that fold, so some patients appear more than once, and some don't appear at all. Then, we recalculate the performance of the resampled population on both models, and take the difference. We do this resampling 2000 times in total. The 2.5th and 97.5th percentiles of these differences give a 95\% confidence interval. We consider a model better if the interval excludes zero.
 
@@ -591,7 +588,7 @@ Mean per-gene Spearman & 0.208 & 0.208 & \textbf{0.231} \\
 Mean per-gene $R^2$ & 0.062 & 0.032 & \textbf{0.069} \\
 Genes with $r > 0$ & 90.1\% & 89.3\% & \textbf{93.1\%} \\
 Genes with $r > 0.5$ & 5.5\% & 5.2\% & \textbf{6.7\%} \\
-Fold-mean $r$ (HE2RNA-style) & 0.226 & 0.206 & \textbf{0.242} \\
+Fold-mean $r$ & 0.226 & 0.206 & \textbf{0.242} \\
 Significant genes (Holm--\v{S}id\'{a}k) & 332 (18.8\%) & 282 (16.0\%) & \textbf{361 (20.5\%)} \\
 Genes with pooled $r > 0.20$ & 940 & 852 & \textbf{995} \\
 Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
@@ -615,9 +612,11 @@ Low-rank FMCIB $-$ transformer decoder & $+0.033$ & $-0.004$ to $+0.070$ & 63.1\
 \end{tabular}
 \end{table}
 
-\subsection{All genes}\label{results-all-genes}
+\subsection{Comparison with HE2RNA}\label{results-he2rna}
 
-Closer to the genome-wide setting of HE2RNA, we trained the same low-rank FMCIB model on all genes that pass the filters (detected in at least 70\% of training patients and present in TCGA). Results are in Table~\ref{tab:all_genes}.
+To the best of our knowledge, no published work predicts gene expression from CT at a scale that we could compare with directly, so we compare our results with the H\&E-based models. We found HE2RNA \cite{he2rna} to be the closest fit to our setting, because it reports lung-specific results and decides prediction significance in nearly the same way we do by using per-gene Pearson correlation and Holm--\v{S}id\'{a}k correction at $\alpha = 0.05$. However we'd still like to note that this comparison is a loose one, and not exactly fair. The two studies differ in input modality, dataset, sample size, gene set and null hypothesis (Table~\ref{tab:he2rna}), and each of these differences favours HE2RNA. SEQUOIA \cite{Pizurica2024sequoia} also reports lung results (17,116 and 16,210 of 20,820 genes well predicted in LUAD and LUSC respectively). However it uses Benjamini--Hochberg adjusted $p < 0.2$ against an untrained model for determining prediction significance, which is a much less strict criterion than ours, so its reported gene counts cannot be compared directly with ours. SEQUOIA's own reimplementation of HE2RNA's aggregation also found only 957 (LUAD) and 11 (LUSC) significant genes \cite[Supplementary Table~3]{Pizurica2024sequoia}, far below the 15,391 that HE2RNA reported for lung. So we use HE2RNA's published results. tRNAsformer \cite{trnasformer} was evaluated only on kidney cancer, so we do not use it for comparison.
+
+Closer to the genome-wide setting of HE2RNA, we trained our best performing low-rank FMCIB model on all genes that pass the filters (detected in at least 70\% of training patients and present in TCGA). Results are presented in Table~\ref{tab:all_genes}.
 
 \begin{table}[ht]
 \centering
@@ -636,9 +635,8 @@ Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
 \end{tabular}
 \end{table}
 
-\subsection{Comparison with HE2RNA}\label{results-he2rna}
 
-Table~\ref{tab:he2rna} compares our best model with HE2RNA \cite{he2rna} on TCGA lung cancer.
+Table~\ref{tab:he2rna} compares our best model side with HE2RNA \cite{he2rna} on TCGA lung cancer. We mainly present this to show how the two settings differ, not to rank the two models.
 
 \begin{table}[ht]
 \centering
@@ -665,41 +663,25 @@ Genes with $r > 0.20$ & $\geq$ 15,391 (all significant genes clear 0.20) & 995 /
 
 HE2RNA has a large advantage for four reasons.
 \begin{enumerate}
-    \item \textbf{Modality.} H\&E is a picture of the sequenced tissue itself: cell types, immune infiltrate, stroma and proliferation are all visible. CT at about 1\,mm resolution sees only shape, density and texture. HE2RNA's best-predicted genes are immune, T-cell and cell-cycle genes, i.e.\ exactly what a slide shows directly.
-    \item \textbf{Sample size sets the bar.} The $r$ needed for significance falls with $n$. A one-sided $t$ approximation of the first Holm--\v{S}id\'{a}k step at $\alpha = 0.05$ gives the thresholds in Table~\ref{tab:r_needed}. At $n = 117$, a gene needs about \textbf{2--3 times the correlation} to count as significant. Our 2,973 genes with $r > 0.20$ would mostly be significant at HE2RNA's sample size, if that $r$ held up.
+    \item \textbf{Modality.} H\&E is a picture of the sequenced tissue itself at microstopic resolution, so cell types, immune infiltrate, stroma and proliferation are all visible. CT has only about 1\,mm resolution, so it sees only shape, density and texture. HE2RNA's best-predicted genes are immune, T-cell and cell-cycle genes, which are exactly what a slide shows directly.
+    \item \textbf{Sample size sets the bar for significance.} The $r$ needed for significance falls as $n$ grows. To get a rough understanding of the thresholds, we present one-sided $t$ approximation of the first Holm--\v{S}id\'{a}k step at $\alpha = 0.05$ in Table~\ref{tab:r_needed}. At $n = 117$, a gene needs about 2--3 times the correlation to count as significant. Our 2,973 genes with $r > 0.20$ would mostly be significant at HE2RNA's sample size, if that $r$ held up.
     \item \textbf{Training data.} HE2RNA trained one model on about 10,500 slides from all of TCGA, then fine-tuned. Our network sees about 94 patients per fold. TCGA enters only as fixed gene axes, because TCGA has no matching CT.
-    \item \textbf{The null hypotheses differ.} ``Better than an untrained network'' is a weaker null than ``better than shuffled patients''. An untrained model can produce correlations near 0 with a narrow spread, so the comparison favours HE2RNA a little more.
+    \item \textbf{The null hypotheses differ.} HE2RNA compares each gene's correlation with the correlations produced by the same model but untrained \cite{he2rna}, whereas we compare it with the correlations obtained after shuffling the patients within folds. Both tests ask whether a gene is predicted better than chance, so this difference is small. With a large sample, such a test is easier to pass. The retrained HE2RNA on kidney cancer significantly predicted 30,249 of 31,793 genes (95\%) using Holm--\v{S}id\'{a}k correction against a random baseline \cite{trnasformer}.
 \end{enumerate}
 
-\begin{table}[ht]
-\centering
-\caption{Correlation needed for significance (one-sided $t$ approximation, first Holm--\v{S}id\'{a}k step, $\alpha = 0.05$). HE2RNA reports 0.20 for the last row; their per-fold averaging and untrained-model null differ from this approximation.}
-\label{tab:r_needed}
-\small
-\begin{tabular}{@{}lc@{}}
-\toprule
-Setting & $r$ needed \\
-\midrule
-$n = 117$, 1,765 genes & 0.37 \\
-$n = 117$, 30,839 genes & 0.42 \\
-$n = 1{,}046$, 30,839 genes & 0.14 \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-In summary:
-\begin{itemize}
-    \item From CT, at $n = 117$, the best model predicts about 1 in 5 of the 1,765 most variable genes significantly, with mean $r = 0.235$. HE2RNA predicts about half of all genes from histology at $n \approx 1{,}000$.
-    \item The numbers cannot be compared directly. Modality, sample size, gene set and null all differ, and every difference favours HE2RNA. The fairest common ground is the per-gene $r$ distribution: ours has a mean of 0.235 on high-variance genes and 0.13 genome-wide. The HE2RNA text gives no mean $r$ for lung, only the violin plot in its Fig.~2a, so this comparison needs that figure or the supplementary tables.
-    \item Imaging adds only \textbf{$+0.017$ in $r$} beyond clinical variables (model 3 vs.\ model 1). Most of our predictive signal comes from histology, smoking and the other clinical variables, not from the CT.
-\end{itemize}
+In summary, from CT at $n = 117$ our best model predicts about one in five of the 1,765 most variable genes significantly, with a mean $r$ of 0.235, while HE2RNA predicts about half of all genes from histology at $n = 1{,}046$ samples. These numbers cannot be compared directly, since modality, sample size, gene set and null hypothesis all differ, and most differences favour HE2RNA. HE2RNA does not report a mean $r$ for lung, but it does report that a lung gene needed $r > 0.20$ to be significant \cite{he2rna}, so at least 15,391 of its 30,839 genes (50\%) have $r > 0.20$. On the same cutoff, our model reaches $r > 0.20$ for 2,973 of 10,595 genes (28\%) genome-wide and 995 of 1,765 (56\%) of the most variable genes. Finally, imaging adds only $+0.017$ in $r$ beyond the clinical variables (model 3 vs.\ model 1), so most of our predictive signal comes from the clinical variables such as tumor histological type and smoking, not from the CT.
 
 
 \section{Conclusion}\label{conclusion}
 
 This thesis asked how much of the NSCLC tumor transcriptome can be predicted from routine CT and clinical information. On 117 patients of the GSE103584 cohort, three models were compared on the same folds and genes, with per-gene permutation tests and Holm--\v{S}id\'{a}k correction.
 
-The main findings are:
+We conclude that clinical variables explain most of the predictable expression. Our linear model from only clinical features (histology, smoking, EGFR/KRAS/ALK status and others) onto 20 TCGA expression axes reaches a mean per-gene correlation of 0.217 and predicts 332 of 1,765 genes significantly. This is consistent with the known links between histology, driver mutations and expression subtypes \cite{TCGA2014luad, TCGA2012lusc}. CT adds a small but measurable amount. The low-rank residual model, which keeps the clinical prediction and learns a correction from imaging, raises the mean correlation to 0.235 and the number of significant genes to 361. The gain over the clinical model is $+0.017$ (95\% CI $+0.002$ to $+0.034$), and 64.5\% of genes improve. The same model trained on shuffled imaging loses accuracy, so the gain comes from the imaging itself.
+
+
+
+
 \begin{itemize}
     \item \textbf{Clinical variables explain most of the predictable expression.} A linear model from clinical features (histology, smoking, EGFR/KRAS/ALK status and others) onto 20 TCGA expression axes reaches a mean per-gene correlation of 0.217 and predicts 332 of 1,765 genes significantly. This is consistent with the known links between histology, driver mutations and expression subtypes \cite{TCGA2014luad, TCGA2012lusc}.
     \item \textbf{CT adds a small but measurable amount.} The low-rank residual model, which keeps the clinical prediction and learns a correction from imaging, raises the mean correlation to 0.235 and the number of significant genes to 361. The gain over the clinical model is $+0.017$ (95\% CI $+0.002$ to $+0.034$), and 64.5\% of genes improve. A model trained on shuffled imaging loses accuracy instead, so the gain comes from the imaging itself.
@@ -746,7 +728,23 @@ Alignment loss weight & 1.0 & -- \\
 \end{table}
 
 
-\subsection{Python package versions}\label{python-package-versions}
+\begin{table}[ht]
+\centering
+\caption{Correlation needed for significance (one-sided $t$ approximation, first Holm--\v{S}id\'{a}k step, $\alpha = 0.05$). HE2RNA reports 0.20 for the last row.}
+\label{tab:r_needed}
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+Setting & $r$ needed \\
+\midrule
+$n = 117$, 1,765 genes & 0.37 \\
+$n = 117$, 30,839 genes & 0.42 \\
+$n = 1{,}046$, 30,839 genes & 0.14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Python package versions.}\label{par:python-package-versions}
 
 {\raggedright absl-py==2.5.0, alembic==1.20.0, asttokens==3.0.2, astunparse==1.6.3, certifi==2026.7.22, charset-normalizer==3.5.2, cloudpickle==3.1.2, colorlog==6.12.0, comm==0.2.3, contourpy==1.3.3, cuda-bindings==13.3.1, cuda-pathfinder==1.8.1, cuda-toolkit==13.0.3.0, cycler==0.12.1, cython==3.3.0, debugpy==1.8.22, docopt==0.6.2, einops==0.8.2, executing==2.2.1, filelock==3.32.6, flatbuffers==25.12.19, fonttools==4.64.0, fsspec==2026.7.0, gast==0.7.0, google-pasta==0.2.0, grpcio==1.83.1, h5py==3.14.0, highdicom==0.28.1, idna==3.20, iniconfig==2.3.1, ipykernel==7.3.0, ipython==9.17.1, ipython-pygments-lexers==1.1.1, ipywidgets==8.1.9, jedi==0.20.0, jinja2==3.1.6, joblib==1.6.0, jupyter-client==8.10.0, jupyter-core==5.9.1, jupyterlab-widgets==3.0.17, keras==3.15.1, kiwisolver==1.5.1, libclang==18.1.1, mako==1.4.3, markdown==3.10.3, markdown-it-py==4.2.0, markupsafe==3.0.3, matplotlib==3.11.1, matplotlib-inline==0.2.2, mdurl==0.1.2, ml-dtypes==0.6.0, mpmath==1.3.0, namex==0.1.0, narwhals==2.26.0, nest-asyncio2==1.7.3, networkx==3.6.1, numpy==2.4.6, nvidia-cublas==13.1.1.3, nvidia-cublas-cu12==12.4.5.8, nvidia-cuda-cupti==13.0.85, nvidia-cuda-cupti-cu12==12.4.127, nvidia-cuda-nvrtc==13.0.88, nvidia-cuda-nvrtc-cu12==12.4.127, nvidia-cuda-runtime==13.0.96, nvidia-cuda-runtime-cu12==12.4.127, nvidia-cudnn-cu12==9.1.0.70, nvidia-cudnn-cu13==9.24.0.43, nvidia-cufft==12.0.0.61, nvidia-cufft-cu12==11.2.1.3, nvidia-cufile==1.15.1.6, nvidia-curand==10.4.0.35, nvidia-curand-cu12==10.3.5.147, nvidia-cusolver==12.0.4.66, nvidia-cusolver-cu12==11.6.1.9, nvidia-cusparse==12.6.3.3, nvidia-cusparse-cu12==12.3.1.170, nvidia-cusparselt-cu12==0.6.2, nvidia-cusparselt-cu13==0.8.1, nvidia-nccl-cu12==2.21.5, nvidia-nccl-cu13==2.30.7, nvidia-nvjitlink==13.3.33, nvidia-nvjitlink-cu12==12.4.127, nvidia-nvshmem-cu13==3.4.5, nvidia-nvtx==13.0.85, nvidia-nvtx-cu12==12.4.127, opt-einsum==3.4.0, optree==0.20.0, optuna==5.0.0, packaging==26.3, pandas==3.0.5, parso==0.8.7, patsy==1.0.3, pexpect==4.9.0, pillow==12.3.0, pip==26.2.1, platformdirs==4.12.0, pluggy==1.6.0, prompt-toolkit==3.0.53, protobuf==7.36.1, psutil==7.2.2, ptyprocess==0.7.0, pure-eval==0.2.4, pydicom==3.0.2, pygments==2.21.0, pyjpegls==1.5.1, pykwalify==1.8.0, pyparsing==3.3.2, pyradiomics==3.0.1, pytest==9.1.1, python-dateutil==2.9.0.post0, pywavelets==1.9.0, pyyaml==6.0.3, pyzmq==27.2.0, requests==2.34.2, rich==15.0.0, ruamel-yaml==0.19.1, scikit-learn==1.9.0, scipy==1.17.1, seaborn==0.13.2, setuptools==84.0.0, simpleitk==2.5.6, six==1.17.0, sqlalchemy==2.1.4, stack-data==0.6.3, statsmodels==0.14.6, sympy==1.13.1, tensorboard==2.21.0, tensorboard-data-server==0.7.2, tensorflow==2.21.0, termcolor==3.3.0, threadpoolctl==3.6.0, torch==2.6.0+cu124, torchaudio==2.6.0+cu124, torchvision==0.21.0+cu124, tornado==6.5.10, tqdm==4.70.0, traitlets==5.16.1, triton==3.2.0, typing-extensions==4.16.0, urllib3==2.8.0, wcwidth==0.9.1, werkzeug==3.1.8, wheel==0.48.0, widgetsnbextension==4.0.16, wrapt==2.5.0\par}
 
