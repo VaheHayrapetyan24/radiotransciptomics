@@ -517,45 +517,64 @@ With $b$ permuted correlations at least as large as the observed one out of $M$ 
 $$\tilde{p}_{(i)} = \max_{j \le i} \left[ 1 - \left(1 - p_{(j)}\right)^{G - j + 1} \right],$$
 and a gene is significant if $\tilde{p} < 0.05$. Unlike HE2RNA, which compares against an untrained network of the same architecture \cite{he2rna}, this null hypothesis keeps the model fixed and breaks the link between inputs and expression, which results in a stronger test.
 
-\paragraph{Model comparison.} To compare two models, we take the difference in their mean per-gene pooled correlation and estimate its uncertainty with a paired patient bootstrap. In each of 2,000 resamples, patients are drawn with replacement within each fold, both models are scored on the same resampled patients (re-centred within folds as in the main evaluation), and the difference is recomputed. The 2.5th and 97.5th percentiles of these differences give a 95\% confidence interval. We consider a model better if the interval excludes zero.
+\paragraph{Model comparison.} To compare two models, we take the difference in their mean per-gene pooled correlation and estimate its uncertainty with a paired patient bootstrap. For each fold we draw the same amount of of patients with replacement from that fold, so some patients appear more than once, and some don't appear at all. Then, we recalculate the performance of the resampled population on both models, and take the difference. We do this resampling 2000 times in total. The 2.5th and 97.5th percentiles of these differences give a 95\% confidence interval. We consider a model better if the interval excludes zero.
 
 \section{Results}\label{results}
 
-We compare the three main models on the same patients, folds and genes of the main dataset, and then set them against HE2RNA \cite{he2rna}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
+We compare the three main models on the same patients, folds and genes of the main dataset. We also compare them against HE2RNA \cite{he2rna}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
 
 \subsection{Setup}\label{results-setup}
 
-All three models use the same setup:
-\begin{itemize}
-    \item \textbf{Data:} GSE103584, 117 patients.
-    \item \textbf{Cross-validation:} 5-fold, seed 42, no validation split (no early stopping). Every model trains on the same patients in each fold.
-    \item \textbf{Genes:} 2,000 HVGs per fold, picked within the pretrained TCGA vocabulary. \textbf{1,765 genes} are selected in all five folds.
-    \item \textbf{Scoring:} pooled out-of-fold. Each patient is predicted by the fold model that never saw them. Predictions and targets are centred within each fold, then one per-gene Pearson $r$ is computed over all 117 patients.
-    \item \textbf{Significance:} one-sided permutation test, with patients shuffled within folds (400k permutations), then Holm--\v{S}id\'{a}k correction across genes at $\alpha = 0.05$.
-    \item \textbf{Pairwise differences:} paired patient bootstrap, resampled within folds (2,000 resamples).
-\end{itemize}
-
-The compared models are listed in Table~\ref{tab:compared_models}. ``Best baseline'' means the best baseline on these genes: on 1,765 genes the clinical \texttt{tcga\_pca} model ($r = 0.217$, 332 significant genes) beats the clinical \texttt{ridge} and \texttt{gse\_pca} models, and every baseline that also sees imaging features ($r = 0.13$--$0.14$).
+All three models use the same setup, summarised in Table~\ref{tab:shared_setup}.
 
 \begin{table}[ht]
 \centering
-\caption{Models compared in this section.}
+\caption{Evaluation setup shared by all compared models.}
+\label{tab:shared_setup}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Component} & \textbf{Setting} \\
+\midrule
+Data & GSE103584, 117 patients. \\
+Cross-validation & 5-fold, seed 42. The folds are exactly the same for all models. \\
+Genes & 2,000 HVGs per fold, picked from the TCGA vocabulary. \textbf{1,765 genes} are selected in all five folds. \\
+Scoring & Pooled out-of-fold. Each patient is predicted by the fold model that never saw them. Predictions and targets are centred within each fold, then one per-gene Pearson $r$ is computed over all 117 patients. \\
+Significance & One-sided permutation test, with patients shuffled within folds (400k permutations), then Holm--\v{S}id\'{a}k correction across genes at $\alpha = 0.05$. \\
+Pairwise differences & Paired patient bootstrap, resampled within folds (2,000 resamples). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The compared models are listed in Table~\ref{tab:compared_models}. ``Best baseline'' means the best baseline model out of all our experiments on these genes.
+
+% On 1,765 genes the clinical \texttt{tcga\_pca} model ($r = 0.217$, 332 significant genes) beats the clinical \texttt{ridge} and \texttt{gse\_pca} models, and every baseline that also sees imaging features ($r = 0.13$--$0.14$).
+
+\begin{table}[ht]
+\centering
+\caption{Model descriptions.}
 \label{tab:compared_models}
 \small
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\begin{tabularx}{\textwidth}{@{}l>{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.27\textwidth}@{}}
 \toprule
-\# & Model & Inputs \\
+\# & Model & Description & Inputs \\
 \midrule
-1 & \textbf{Best baseline}: \texttt{tcga\_pca} low-rank ridge onto 20 fixed TCGA expression axes & clinical only (age, sex, smoking, histology, invasion, EGFR/KRAS/ALK) \\
-2 & \textbf{Transformer + gene decoder}: MLP token projection, TCGA-pretrained frozen decoder, alignment loss & all tokens + $64^3$ CT patch (rotation-pretrained CNN) \\
-3 & \textbf{Low-rank small FMCIB}: clinical offset (= model 1) + small network $\rightarrow$ low-rank head on the same 20 TCGA axes & imaging tokens + 16 FMCIB PCs \\
+1 & \textbf{Best baseline} & \texttt{tcga\_pca} low-rank ridge onto 20 fixed TCGA expression axes & clinical only (age, sex, smoking, histology, invasion, EGFR/KRAS/ALK) \\
+2 & \textbf{Transformer + gene decoder} & MLP token projection, TCGA-pretrained frozen decoder, rotation-pretrained CNN, alignment loss & all tokens + $64^3$ CT patch \\
+3 & \textbf{Low-rank small FMCIB} & clinical offset (= best baseline) + small network, low-rank head on the same 20 TCGA axes & all tokens + 16 FMCIB PCs \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \subsection{Main results}\label{results-main}
 
-Table~\ref{tab:main_results} reports the metrics on the 1,765 shared genes, and Table~\ref{tab:paired_differences} the paired differences between models.
+For the Transformer model we used MLP token projection because it performed better than the linear version. The linear token projection version gave $r = 0.178$ with 211 significant genes. The difference of pooled mean per-gene r was $0.024$, with 95\% CI of $-0.051$ to $+0.004$. 35\% of genes improved.
+
+The Transformer model is the weakest of the three, but the difference is not significant. It is 0.015 below the clinical-only linear model in $r$ (CI $-0.061$ to $+0.032$) and 0.033 below the low-rank model (CI $-0.004$ to $+0.070$). The 6.9M parameters over a cohort of this size is overkill, and it does not beat the baseline with just 20 ridge maps on only the clinical variables. 
+
+Only the low-rank FMCIB model beats the clinical baseline, and only narrowly.The CI excludes 0 and the gain is consistent across genes (64.5\% improve), but its size is $+0.017$ in $r$. We can deduce that the baseline already explains most of what is predictable, at least on this dataset.
+
+The resulting metrics of each model on the shared 1,765 genes is presented in Table~\ref{tab:main_results}. The differences of mean per-gene r between the models, confidence intervals and percentage of improved genes is presented in Table~\ref{tab:paired_differences}.
 
 \begin{table}[ht]
 \centering
@@ -595,14 +614,6 @@ Low-rank FMCIB $-$ transformer decoder & $+0.033$ & $-0.004$ to $+0.070$ & 63.1\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\begin{itemize}
-    \item \textbf{Only the low-rank FMCIB model beats the clinical baseline, and only narrowly.} The CI excludes 0 and the gain is consistent across genes (64.5\% improve), but its size is $+0.017$ in $r$. The baseline already explains most of what is predictable.
-    \item \textbf{The transformer decoder is the weakest of the three, but not clearly.} It is 0.015 below the clinical-only linear model in $r$ (CI $-0.061$ to $+0.032$) and 0.033 below the low-rank model (CI $-0.004$ to $+0.070$). Neither difference is significant. With 6.9M parameters it does not beat 20 ridge maps on clinical variables.
-    \item \textbf{The MLP token projection is used because it beat the linear one.} The same model with a linear token projection gave $r = 0.178$ with 211 significant genes. Linear $-$ MLP: $-0.024$ (95\% CI $-0.051$ to $+0.004$), with 35\% of genes improved.
-    \item \textbf{Reproducibility:} re-running model 3 on the refactored code gives the same $r$ (0.2345) and gain ($+0.0172$, same CI). It finds 357 significant genes instead of 361; the difference is Monte Carlo noise in the permutation p-values of genes near the cutoff.
-    \item \textbf{The significance threshold is not one number.} The permutation test does not assume normality, so a heavy-tailed gene can pass at low $r$ (TRAM1 at $r = 0.226$). Most significant genes have $r \geq 0.34$, and every gene with $r > 0.38$ is significant.
-\end{itemize}
 
 \subsection{All genes}\label{results-all-genes}
 
