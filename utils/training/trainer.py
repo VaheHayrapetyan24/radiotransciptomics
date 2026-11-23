@@ -66,6 +66,8 @@ def build_warmup_cosine(optimizer, total_steps: int, warmup_steps: int,
 
 class Trainer:
     """
+    ``stage``: "joint" (expression + alignment loss), "align" (two-stage step 1: alignment
+    loss only) or "queries" (two-stage step 2: expression loss, only gene queries train).
     ``alignment_weight`` is the weight of the latent alignment loss (0 = off); the caller
     decides it (it depends on residual mode and the head, see train.py).
     """
@@ -79,19 +81,37 @@ class Trainer:
         device: str = "cuda",
         output_dir: Path | None = None,
         alignment_weight: float = 0.0,
+        stage: str = "joint",
     ):
         train_cfg = cfg["training"]
         pretrain_cfg = cfg.get("gene_pretraining", {}) or {}
+        two_stage_cfg = train_cfg.get("two_stage", {}) or {}
         self.model = model.to(device)
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.device = device
-        self.epochs = train_cfg["epochs"]
+        self.stage = stage
         self.grad_clip = train_cfg.get("gradient_clip", 1.0)
 
         pretrained_decoder = bool(pretrain_cfg.get("checkpoint"))
-        self.criterion = RadiogenomicsLoss.from_config(
-            train_cfg.get("loss"), alignment_weight=alignment_weight if pretrained_decoder else 0.0)
+        if stage == "joint":
+            self.epochs = train_cfg["epochs"]
+            self.criterion = RadiogenomicsLoss.from_config(
+                train_cfg.get("loss"),
+                alignment_weight=alignment_weight if pretrained_decoder else 0.0)
+        elif stage == "align":
+            # alignment loss only: the expression terms are still computed (and logged)
+            # but carry zero weight
+            self.epochs = two_stage_cfg.get("stage1_epochs") or train_cfg["epochs"]
+            self.criterion = RadiogenomicsLoss(mse_weight=0.0, pearson_weight=0.0,
+                                               pearson_gene_weight=0.0, variance_weight=0.0,
+                                               alignment_weight=1.0)
+        elif stage == "queries":
+            self.epochs = two_stage_cfg.get("stage2_epochs") or train_cfg["epochs"]
+            self.criterion = RadiogenomicsLoss.from_config(train_cfg.get("loss"),
+                                                           alignment_weight=0.0)
+        else:
+            raise ValueError(f"Unknown training stage: {stage}")
 
         # ── Optimizer ─────────────────────────────────────────────────────────
         # Frozen params have requires_grad=False and are left out.
@@ -121,6 +141,11 @@ class Trainer:
         if gate_params:
             param_groups.append({"params": gate_params,
                                  "lr": train_cfg.get("gate_learning_rate", 5e-3)})
+        if stage == "queries":
+            # only the gene queries are trainable; they get their own LR / weight decay
+            param_groups = [{"params": trainable,
+                             "lr": two_stage_cfg.get("stage2_learning_rate") or base_lr,
+                             "weight_decay": two_stage_cfg.get("stage2_weight_decay", 0.0)}]
         self.optimizer = torch.optim.AdamW(param_groups, weight_decay=train_cfg["weight_decay"])
 
         total_steps = self.epochs * len(train_loader)
@@ -239,7 +264,7 @@ class Trainer:
     def train(self) -> dict:
         """Run training. Returns the checkpoint to evaluate, the best validation score
         (NaN without validation) and the epoch of that checkpoint."""
-        logger.info(f"Starting training for {self.epochs} epochs | trainable params: "
+        logger.info(f"Starting training [{self.stage}] for {self.epochs} epochs | trainable params: "
                     f"{count_trainable_parameters(self.model):,}"
                     f" | validation: {'on' if self.val_loader is not None else 'off'}")
         last_epoch = 0

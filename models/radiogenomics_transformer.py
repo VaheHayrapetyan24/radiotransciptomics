@@ -44,6 +44,8 @@ Mixer ablations (model.mixer, low-rank head only; default 'transformer'):
 
 from __future__ import annotations
 
+import logging
+
 import torch
 from torch import nn
 
@@ -51,6 +53,8 @@ from models.gene_decoder import LatentBridge, decode_genes, make_decoder_parts
 from models.image_encoder import CTImageEncoder
 from models.tokenizer import RadiomicTokenizer
 from utils.config import uses_cnn_image_token
+
+logger = logging.getLogger(__name__)
 
 
 class RadiogenomicsTransformer(nn.Module):
@@ -302,8 +306,43 @@ class RadiogenomicsTransformer(nn.Module):
             info = self.load_gene_decoder(gene_names)
         return info
 
+    def set_training_stage(self, stage: str) -> None:
+        """
+        Two-stage training (training.two_stage):
+          "align"   : gene queries frozen; everything up to the latent bridge trains
+                      (except parts frozen by config) on the alignment loss
+          "queries" : everything frozen except the gene queries; the whole network runs
+                      in eval mode (no dropout, fixed BN) so the latents are deterministic
+        """
+        if self.head == "lowrank" or self.latent_bridge is None:
+            raise ValueError("Two-stage training needs head: decoder with a latent bridge")
+        if stage == "align":
+            # The alignment loss acts on the bridge output, upstream of the whole gene side,
+            # so nothing there gets a gradient. Freeze it so AdamW's decoupled weight decay
+            # does not shrink it either. Two-stage training therefore always keeps the
+            # pretrained decoder fixed, whatever gene_pretraining.freeze_decoder says.
+            if not self.freeze_decoder:
+                logger.warning("Two-stage training keeps the pretrained decoder frozen: "
+                               "gene_pretraining.freeze_decoder: false and "
+                               "decoder_learning_rate are ignored")
+            self.gene_queries.requires_grad_(False)
+            for module in self.pretrained_decoder_modules():
+                module.requires_grad_(False)
+            if self.residual_gate is not None:
+                self.residual_gate.requires_grad_(False)
+            self.queries_only = False
+        elif stage == "queries":
+            self.requires_grad_(False)
+            self.gene_queries.requires_grad_(True)
+            self.queries_only = True
+        else:
+            raise ValueError(f"Unknown training stage: {stage}")
+
     def train(self, mode: bool = True):
         """Keep frozen parts in eval mode (fixed BN statistics, no dropout)."""
+        if getattr(self, "queries_only", False):
+            # only the gene queries (an embedding table) train: no part needs train mode
+            return super().train(False)
         super().train(mode)
         if self.freeze_image_encoder:
             self.image_encoder.eval()

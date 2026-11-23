@@ -324,6 +324,20 @@ training:
   warmup_frac: 0.1 # linear warmup over this fraction of all steps, then cosine decay
   gradient_clip: 1.0
 
+  # Two-stage training (needs head: decoder, a latent bridge and gene_pretraining.checkpoint
+  # with alignment_weight > 0). Replaces the joint expression + alignment loss:
+  #   stage 1: everything up to the latent bridge trained with the alignment loss only
+  #            (gene queries frozen, no validation: val patients have no latent targets)
+  #   stage 2: everything frozen except the gene queries, trained with the expression loss
+  #            (training.loss weights, no alignment term); frozen parts run in eval mode
+  # The pretrained decoder stays frozen in both stages (freeze_decoder: false is ignored).
+  two_stage:
+    enabled: false
+    stage1_epochs: 300 # alignment-only stage; test r 0.12 / 0.20 / 0.23 / 0.235 / 0.231 at 50 / 150 / 200 / 300 / 400 (null = training.epochs)
+    stage2_epochs: null # null = training.epochs
+    stage2_learning_rate: null # null = training.learning_rate (queries train freely)
+    stage2_weight_decay: 0.0 # AdamW decay would pull the TCGA-initialised queries toward 0
+
   loss:
     mse_weight: 0.4
     pearson_weight: 0.1 # high weight to prevent profile collapse

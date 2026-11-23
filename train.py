@@ -97,9 +97,31 @@ def build_fold_model(cfg: dict, meta: dict) -> RadiogenomicsTransformer:
 
 def train_and_load_checkpoint(model, cfg: dict, train_loader, val_loader, fold_dir: Path,
                               device: str, alignment_weight: float) -> dict:
-    """Train, then load the checkpoint to evaluate (best on val, or the final weights)."""
+    """Train, then load the checkpoint to evaluate (best on val, or the final weights).
+    With training.two_stage.enabled: stage 1 (alignment, up to the latent bridge) in
+    fold_dir/stage1_align, then stage 2 (gene queries, expression loss) in fold_dir/stage2_queries."""
+    if (cfg["training"].get("two_stage") or {}).get("enabled", False):
+        if alignment_weight <= 0:
+            raise ValueError("Two-stage training needs alignment targets: set "
+                             "gene_pretraining.checkpoint and alignment_weight > 0")
+        model.set_training_stage("align")
+        logger.info("Two-stage training — stage 1: alignment loss up to the latent bridge "
+                    "(no validation: val patients have no latent targets)")
+        _train_stage(model, cfg, train_loader, None, fold_dir / "stage1_align", device,
+                     alignment_weight, stage="align")
+        model.set_training_stage("queries")
+        logger.info(f"Two-stage training — stage 2: gene queries only | trainable params: "
+                    f"{count_trainable_parameters(model):,}")
+        return _train_stage(model, cfg, train_loader, val_loader, fold_dir / "stage2_queries",
+                            device, alignment_weight, stage="queries")
+    return _train_stage(model, cfg, train_loader, val_loader, fold_dir, device, alignment_weight)
+
+
+def _train_stage(model, cfg: dict, train_loader, val_loader, output_dir: Path, device: str,
+                 alignment_weight: float, stage: str = "joint") -> dict:
     trainer = Trainer(model=model, train_loader=train_loader, val_loader=val_loader, cfg=cfg,
-                      device=device, output_dir=fold_dir, alignment_weight=alignment_weight)
+                      device=device, output_dir=output_dir, alignment_weight=alignment_weight,
+                      stage=stage)
     results = trainer.train()
     checkpoint_path = Path(results["checkpoint"])
     if checkpoint_path.exists():
