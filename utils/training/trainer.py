@@ -119,6 +119,8 @@ class Trainer:
         # get their own (usually lower) learning rate; the zero-initialised
         # residual gate gets a higher one (training.gate_learning_rate).
         base_lr = train_cfg["learning_rate"]
+        if stage == "align":
+            base_lr = two_stage_cfg.get("stage1_learning_rate") or base_lr
         image_encoder = getattr(model, "image_encoder", None)
         image_encoder_param_ids = ({id(param) for param in image_encoder.parameters()}
                                    if image_encoder is not None else set())

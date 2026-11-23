@@ -105,16 +105,40 @@ def train_and_load_checkpoint(model, cfg: dict, train_loader, val_loader, fold_d
             raise ValueError("Two-stage training needs alignment targets: set "
                              "gene_pretraining.checkpoint and alignment_weight > 0")
         model.set_training_stage("align")
-        logger.info("Two-stage training — stage 1: alignment loss up to the latent bridge "
-                    "(no validation: val patients have no latent targets)")
-        _train_stage(model, cfg, train_loader, None, fold_dir / "stage1_align", device,
-                     alignment_weight, stage="align")
+        stage1_run = cfg["training"]["two_stage"].get("stage1_from_run")
+        if stage1_run:
+            load_stage1_checkpoint(model, Path(stage1_run) / fold_dir.name, fold_dir, device)
+        else:
+            logger.info("Two-stage training — stage 1: alignment loss up to the latent bridge "
+                        "(no validation: val patients have no latent targets)")
+            _train_stage(model, cfg, train_loader, None, fold_dir / "stage1_align", device,
+                         alignment_weight, stage="align")
         model.set_training_stage("queries")
         logger.info(f"Two-stage training — stage 2: gene queries only | trainable params: "
                     f"{count_trainable_parameters(model):,}")
         return _train_stage(model, cfg, train_loader, val_loader, fold_dir / "stage2_queries",
                             device, alignment_weight, stage="queries")
     return _train_stage(model, cfg, train_loader, val_loader, fold_dir, device, alignment_weight)
+
+
+def load_stage1_checkpoint(model, source_fold_dir: Path, fold_dir: Path, device: str):
+    """
+    Reuse the stage-1 weights of an earlier two-stage run instead of training stage 1.
+    The earlier fold must have the same patient split and the same target genes in the
+    same order: stage 1 never changes the gene queries, so the checkpoint's queries must
+    equal this model's freshly loaded TCGA queries.
+    """
+    checkpoint_path = source_fold_dir / "stage1_align" / "checkpoints" / "final_model.pt"
+    if not checkpoint_path.exists():
+        raise FileNotFoundError(f"No stage-1 checkpoint at {checkpoint_path}")
+    if not pd.read_csv(source_fold_dir / "splits.csv").equals(pd.read_csv(fold_dir / "splits.csv")):
+        raise ValueError(f"{source_fold_dir} used a different patient split than {fold_dir}")
+    state = torch.load(str(checkpoint_path), map_location="cpu", weights_only=True)["model_state"]
+    if not torch.equal(state["gene_queries.weight"], model.gene_queries.weight.detach().cpu()):
+        raise ValueError(f"{checkpoint_path} was trained on different target genes")
+    model.load_state_dict(state)
+    model.to(device)
+    logger.info(f"Two-stage training — stage 1 reused from {checkpoint_path}")
 
 
 def _train_stage(model, cfg: dict, train_loader, val_loader, output_dir: Path, device: str,

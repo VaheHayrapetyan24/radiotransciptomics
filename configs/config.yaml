@@ -335,6 +335,8 @@ training:
     enabled: false
     stage1_epochs: 300 # alignment-only stage; test r 0.12 / 0.20 / 0.23 / 0.235 / 0.231 at 50 / 150 / 200 / 300 / 400 (null = training.epochs)
     stage2_epochs: null # null = training.epochs
+    stage1_learning_rate: null # null = training.learning_rate
+    stage1_from_run: null # e.g. outputs/run_XXX: reuse its per-fold stage-1 checkpoints (same splits + genes)
     stage2_learning_rate: null # null = training.learning_rate (queries train freely)
     stage2_weight_decay: 0.0 # AdamW decay would pull the TCGA-initialised queries toward 0
 
