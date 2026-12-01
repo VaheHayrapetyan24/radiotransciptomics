@@ -267,7 +267,7 @@ What this shows:
 | `model.head` | `decoder` | `lowrank`: the network predicts scores on the fixed gene axes instead of one value per gene. |
 | `tokenizer.projection` | `mlp` | `linear`: each token group is projected with Linear → LayerNorm. |
 | `training.drop_last` | `true` | `false`: keep the last incomplete training batch when it holds at least half a batch. |
-| `imaging.encoder` | `cnn` | `fmcib`: the CT enters as frozen FMCIB features instead of the 64³ patch. |
+| `imaging.encoder` | `cnn` | `fmcib` / `ctfm`: the CT enters as frozen FMCIB / CT-FM features instead of the 64³ patch. |
 
 ### 1. Residual-mode wiring
 
@@ -329,6 +329,59 @@ Trainable parameters (2,000 HVGs, imaging-only network inputs, CT patch):
 - `imaging.shuffle_control` deranges the FMCIB features together with the other imaging columns.
 
 **Caveat:** a tumour larger than 50 mm fills the whole crop (seen for R01-054 and R01-112), so its outline is not visible to FMCIB.
+
+### 5. CT-FM features as the CT input (`imaging.encoder: ctfm`)
+
+**What:** CT-FM [huggingface.co/project-lighter/ct_fm_feature_extractor, Pai et al. 2025] is monai's `SegResEncoder` (77.8M parameters) pretrained with intra-sample SimCLR on 148k whole CT scans from IDC. It gives a 512-d vector. It replaces FMCIB in the best model; everything after the features is unchanged (same per-fold z-score + PCA to `imaging.fmcib_pca` = 16 components, same `ct_fmcib` token, same shuffle control).
+
+**Why:** the FMCIB token adds nothing measurable in the occlusion attribution of `run_1794508104` (drop −0.0004, CI −0.0035 to +0.0026). CT-FM is newer, larger and trained on about 13× more scans.
+
+**Input geometry** (from the CT-FM repository's `experiments/fm` configs):
+
+| | FMCIB | CT-FM |
+|---|---|---|
+| Orientation | (z, y, x) | SPL. Our (z, row, col) arrays are already SPL: slices are sorted by ascending z (superior), rows go posterior, columns go to the patient's left |
+| Spacing | 1 × 1 × 1 mm | 3 × 1 × 1 mm (z, y, x) |
+| Crop | 50³ voxels (50 mm cube) | 32 × 128 × 128 voxels (96 × 128 × 128 mm), the pretraining patch; every axis divisible by 16 |
+| Intensity | (HU + 1024) / 3072, clipped below | HU clipped to [−1024, 2048], scaled to [0, 1] (the same scale, also clipped above) |
+| Output | 4096-d pooled | last stage (512, 2, 8, 8), averaged |
+
+**How** (`scripts/preprocessing/precompute_ctfm.py`):
+
+- **Crops** (step 1): one crop per patient at the pretraining geometry, centred on the tumour-mask centroid (same seeds as FMCIB, through the shared `load_ct_seed_and_mask`), plus the mask resampled onto the same grid (linear, thresholded at 0.5). → `data/ctfm_crops/<pid>.npy`, `<pid>_mask.npy`, `seeds.csv`.
+- **Features** (step 2): the encoder is rebuilt from the repository's `config.json` with monai 1.4.0's `SegResEncoder`, and `model.safetensors` is loaded with a check that every parameter is found. `lighter_zoo` is not used. Needs `uv pip install safetensors` and the weights (311 MB, `--download`, kept in `pretrained_models/ctfm/`, git-ignored). Three feature sets come from the one crop:
+  - `data/ctfm_ctx_features.csv`: full crop, global average of the 2 × 8 × 8 last stage (exactly the pretraining geometry).
+  - `data/ctfm_tight_features.csv`: centre 16 × 64 × 64 voxels (48 × 64 × 64 mm), global average of the 1 × 4 × 4 last stage; a field of view close to FMCIB's.
+  - `data/ctfm_maskpool_features.csv`: full crop, last stage averaged with weights equal to the fraction of tumour voxels in each cell (global average when a patient has no mask).
+- **In the model:** `imaging.encoder: ctfm` reads `imaging.ctfm_features` (default `ctx`). Example config: `configs/examples/residual_lowrank_small_ctfm.yaml`.
+- **No PCA** (`imaging.fmcib_pca: 0`, FMCIB or CT-FM): the full vector is z-scored on each fold's train patients and goes directly into the token's Linear → LayerNorm, as columns `fmcib_f0..D-1`. The token projection grows from 64 × 16 to 64 × 512 (CT-FM; 79,892 trainable parameters in total, against 48,148 with PCA) or 64 × 4096 (FMCIB; 309,268 in total).
+
+**Caveats:**
+- z is resampled to 3 mm, coarser than most of these scans (0.6–2.5 mm slices). This matches pretraining but blurs small tumours along z.
+- With `ctx`, a 30 mm tumour covers only a few of the 128 last-stage cells, so the global average is mostly surrounding lung. `tight` and `maskpool` are there for that reason.
+- All 161 weight tensors loaded. Unlike FMCIB (PC1 vs log tumour volume |r| 0.74), no CT-FM top-3 component tracks the mask volume (|r| ≤ 0.26).
+
+**Results (2026-11-24),** same config as `run_1794508104` except the encoder (2,000 HVGs → 1,765 genes, same folds, seed 42). The offset alone gives r 0.2173. A rerun of the FMCIB config with the current code (`run_1795515979`) reproduces r 0.2345 exactly. Δ vs FMCIB and real − shuffled come from `scripts/compare_models.py` (2,000 paired within-fold patient bootstraps, `outputs/comparison_ctfm/`):
+
+| CT token | Run (real / shuffled) | r, offset + net | Gain (95% CI) | Genes improved | Δ vs FMCIB (95% CI) | Real − shuffled (95% CI) |
+|---|---|---|---|---|---|---|
+| FMCIB | `run_1794508104` / `run_1794508270` | 0.2345 | +0.017 (+0.002, +0.034) | 64.5% | — | +0.048 (+0.028, +0.069) |
+| CT-FM ctx | `run_1795515030` / `run_1795515185` | 0.2316 | +0.014 (−0.002, +0.030) | 62.0% | −0.003 (−0.007, +0.002) | +0.044 (+0.023, +0.065) |
+| CT-FM tight | `run_1795515341` / `run_1795515501` | 0.2340 | +0.017 (+0.002, +0.032) | 64.9% | −0.001 (−0.006, +0.005) | +0.042 (+0.022, +0.063) |
+| CT-FM maskpool | `run_1795515659` / `run_1795515820` | 0.2354 | +0.018 (+0.003, +0.034) | 66.5% | +0.001 (−0.004, +0.005) | +0.040 (+0.019, +0.062) |
+
+**Reading:** CT-FM does not beat FMCIB. All three variants lie within ±0.003 of FMCIB, with CIs about ±0.005 around 0. Each beats its shuffled twin by about the same margin as FMCIB. Among the variants, maskpool is slightly ahead of ctx (+0.004, CI +0.000 to +0.008), so pooling over the tumour helps a little over the whole 96 × 128 × 128 mm window. The CT foundation model is not the bottleneck. With 117 patients, the 16-PC token carries about the same information whichever encoder produces it.
+
+On the all-genes MSE setup of `configs/examples/residual_lowrank_small_fmcib.yaml` (`run_1795511994`–`run_1795513864`, FMCIB counterpart `run_1794575965`), no CT token beats the offset (gains −0.002 to −0.005).
+
+```bash
+uv pip install safetensors
+uv run python -m scripts.preprocessing.precompute_ctfm --download        # crops, weights, 3 feature CSVs
+uv run python -m scripts.config_sweep --base-config configs/examples/residual_lowrank_small_ctfm.yaml \
+  --set imaging.ctfm_features=data/ctfm_ctx_features.csv,data/ctfm_tight_features.csv,data/ctfm_maskpool_features.csv \
+  --set imaging.shuffle_control=false,true
+```
+Compare each real run with `run_1794508104` (FMCIB) using `scripts/compare_models.py`, and with its shuffled twin through `residual_gain.txt`.
 
 ### Run
 
@@ -460,6 +513,7 @@ The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1�
 | `residual_lowrank_imaging.yaml` | offset + low-rank head, `d_model` 256, 64³ patch (ablation step 2) |
 | `residual_lowrank_small_patch.yaml` | offset + low-rank head, small preset, 64³ patch (step 3) |
 | `residual_lowrank_small_fmcib.yaml` | offset + low-rank head, small preset, FMCIB token (step 4, best) |
+| `residual_lowrank_small_ctfm.yaml` | the `run_1794508104` config with the CT-FM token (`imaging.ctfm_features` picks ctx / tight / maskpool) |
 | `lowrank_small_clinical.yaml` | no offset: low-rank head, small preset, clinical tokens only (r 0.184) |
 | `mlp.yaml` | offset + low-rank head, small preset, FMCIB, all genes, tokens + attention replaced by an MLP (`model.mixer: mlp`, see "Does the attention matter?") |
 
@@ -502,6 +556,7 @@ The axes are the same in every fold (|cosine| ≥ 0.96 between folds for axes 1�
 - `utils/data/datasets.py`: `drop_last`; the gene axes are passed to the model through `meta`
 - `utils/data/fmcib.py`: load the features, per-fold PCA
 - `scripts/preprocessing/precompute_fmcib.py`: crops and features
+- `scripts/preprocessing/precompute_ctfm.py`: CT-FM crops, masks and the three feature sets
 - `utils/residual.py`: `make_fold_axes_fn` returns the gene axes, the offsets and the score scale
 
 ### Datasets

@@ -28,7 +28,7 @@ import numpy as np
 import torch
 
 from models.gene_decoder import compute_latent_targets
-from utils.config import uses_fmcib_features
+from utils.config import foundation_features_path, uses_fmcib_features
 from utils.data.controls import shuffle_imaging
 from utils.data.datasets import build_split_datasets, random_flip_rot90
 from utils.data.fmcib import FMCIB_GROUP, add_fmcib_components, fmcib_names, load_fmcib_features
@@ -107,7 +107,8 @@ class Experiment:
     candidate_genes: set | None      # genes the per-fold selection may pick from
     fold_axes_fn: Callable[[dict], dict] | None
     alignment_weight: float
-    n_fmcib_components: int | None   # None when the CT does not enter as FMCIB features
+    n_fmcib_components: int | None   # None when the CT does not enter as FMCIB / CT-FM features;
+                                     # 0: all features, no PCA
 
     def fold_datasets(self, idx_train: np.ndarray, idx_val: np.ndarray, idx_test: np.ndarray,
                       for_training: bool = True):
@@ -126,9 +127,9 @@ class Experiment:
                         f"{len(idx_train)} train patients ({n_present}/{vocab_size} vocab genes "
                         f"present)")
 
-        # the PCA of the FMCIB features is fitted on this fold's train patients
+        # the z-score (and PCA) of the FMCIB / CT-FM features is fitted on this fold's train patients
         fold_data = (add_fmcib_components(self.data, idx_train, self.n_fmcib_components)
-                     if self.n_fmcib_components else self.data)
+                     if self.n_fmcib_components is not None else self.data)
 
         augment = for_training and imaging_cfg.get("augment_ct_patches", False)
         return build_split_datasets(
@@ -162,14 +163,18 @@ def prepare_experiment(cfg: dict, seed: int) -> Experiment:
                 f"{data_cfg.get('train_frac', 0.85)}:{data_cfg.get('val_frac', 0.0)})")
     splits = make_splits(cfg, len(data["sample_ids"]), seed)
 
-    # ── CT input: patches for the CNN encoder, or precomputed FMCIB features ──
+    # ── CT input: patches for the CNN encoder, or precomputed foundation-model ──
+    # ── features (FMCIB or CT-FM; both go through the same per-fold PCA)       ──
     patch_map = None
     use_fmcib = uses_fmcib_features(cfg)
     if use_fmcib:
-        data["fmcib"] = load_fmcib_features(imaging_cfg["fmcib_features"], data["sample_ids"])
-        logger.info(f"FMCIB features: {data['fmcib'].shape[1]} per patient from "
-                    f"{imaging_cfg['fmcib_features']} → {int(imaging_cfg.get('fmcib_pca', 16))} "
-                    f"principal components per fold (fitted on train)")
+        features_path = foundation_features_path(cfg)
+        data["fmcib"] = load_fmcib_features(features_path, data["sample_ids"])
+        logger.info(f"{imaging_cfg['encoder'].upper()} features: {data['fmcib'].shape[1]} per "
+                    f"patient from {features_path} → "
+                    + (f"{int(imaging_cfg.get('fmcib_pca', 16))} principal components per fold "
+                       "(fitted on train)" if int(imaging_cfg.get('fmcib_pca', 16)) > 0 else
+                       "all of them, z-scored per fold, no PCA"))
     elif imaging_cfg.get("enabled", False):
         patch_map = load_patch_map(imaging_cfg)
         logger.info(f"CT patch map: {len(patch_map)} patches from {imaging_cfg['patch_cache_dir']}")
@@ -218,8 +223,10 @@ def prepare_experiment(cfg: dict, seed: int) -> Experiment:
         # The FMCIB components become one more token group ("ct_fmcib"). Added last, so the
         # feature sets above (clinical / imaging columns) are not affected.
         n_fmcib_components = int(imaging_cfg.get("fmcib_pca", 16))
+        keywords = (fmcib_names(n_fmcib_components) if n_fmcib_components > 0
+                    else fmcib_names(data["fmcib"].shape[1], raw=True))
         cfg["tokenizer"]["feature_groups"].append(
-            {"name": FMCIB_GROUP, "enabled": True, "keywords": fmcib_names(n_fmcib_components)})
+            {"name": FMCIB_GROUP, "enabled": True, "keywords": keywords})
 
     return Experiment(cfg=cfg, seed=seed, data=data, splits=splits, patch_map=patch_map,
                       candidate_genes=candidate_genes, fold_axes_fn=fold_axes_fn,

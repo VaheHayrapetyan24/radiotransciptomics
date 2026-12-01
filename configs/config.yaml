@@ -406,10 +406,17 @@ imaging:
   #   cnn   : the 64³ CT + mask patch → CTImageEncoder (pretrained_encoder) → one image token
   #   fmcib : frozen FMCIB foundation-model features (scripts/preprocessing/precompute_fmcib.py),
   #           reduced to fmcib_pca principal components per fold → one "ct_fmcib" token
+  #   ctfm  : frozen CT-FM features (scripts/preprocessing/precompute_ctfm.py), same path as
+  #           fmcib (same PCA, same "ct_fmcib" token), read from ctfm_features
   encoder: "cnn"
   fmcib_features: "data/fmcib_features.csv" # patients × 4096, written by precompute_fmcib.py
   fmcib_crop_dir: "data/fmcib_crops" # 50³ crops at 1 mm, written by precompute_fmcib.py
-  fmcib_pca: 16 # components kept (z-score + PCA fitted on each fold's train patients)
+  # patients × 512, written by precompute_ctfm.py; one of ctfm_ctx / ctfm_tight / ctfm_maskpool
+  ctfm_features: "data/ctfm_ctx_features.csv"
+  ctfm_crop_dir: "data/ctfm_crops" # 32×128×128 crops (+ masks) at 3×1×1 mm, by precompute_ctfm.py
+  # components kept, fmcib and ctfm (z-score + PCA fitted on each fold's train patients);
+  # 0: no PCA, the full z-scored vector (4096 / 512) goes into the token's linear projection
+  fmcib_pca: 16
 
   augment_ct_patches: false # random flips + 90° rotations of training patches
   # Control: give every patient another patient's CT patch (or FMCIB features) AND

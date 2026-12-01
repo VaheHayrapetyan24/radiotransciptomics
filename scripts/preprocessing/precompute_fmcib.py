@@ -137,6 +137,17 @@ def load_ct_and_seed(pid: str, dicom_root: str, coord_map: dict):
     Returns (volume_hu (S, H, W) sorted by z, seed (z, row, col) in voxels,
     spacing (z, row, col) in mm, seed source) or None if the CT or the seed is missing.
     """
+    loaded = load_ct_seed_and_mask(pid, dicom_root, coord_map)
+    return None if loaded is None else loaded[:4]
+
+
+def load_ct_seed_and_mask(pid: str, dicom_root: str, coord_map: dict):
+    """
+    As ``load_ct_and_seed``, plus the tumour mask (S, H, W) bool on the CT grid as a
+    fifth element (None when the seed comes from the AIM annotation).
+    Slices are sorted by ascending z, so the arrays are in SPL order: index 0 grows
+    towards superior, rows towards posterior, columns towards the patient's left.
+    """
     patient_dir = Path(dicom_root) / NSCLC_DIR / pid
     if not patient_dir.exists():
         logger.warning(f"{pid}: patient folder not found: {patient_dir}")
@@ -164,12 +175,13 @@ def load_ct_and_seed(pid: str, dicom_root: str, coord_map: dict):
         logger.warning(f"{pid}: ImageOrientationPatient is {orientation}, not the standard axial "
                        "orientation — the crop will not be in LPS orientation")
 
-    seed, source = None, None
+    seed, source, tumour_mask = None, None, None
     mask_file, mask_type = find_mask_file(patient_dir, series_dir)
     if mask_file is not None:
         mask, _ = load_mask_volume(read_mask_file, mask_file, slices)
         if mask is not None and mask.shape == volume.shape and mask.any():
             seed, source = center_of_mass(mask), f"mask:{mask_type}"
+            tumour_mask = mask > 0
     if seed is None and info is not None:
         annotated_slice = find_slice_index(slices, info["sop_uid"])
         if annotated_slice is not None:
@@ -177,7 +189,21 @@ def load_ct_and_seed(pid: str, dicom_root: str, coord_map: dict):
     if seed is None:
         logger.warning(f"{pid}: no usable mask and no AIM annotation on this series")
         return None
-    return volume, tuple(float(v) for v in seed), (spacing.z, spacing.y, spacing.x), source
+    return volume, tuple(float(v) for v in seed), (spacing.z, spacing.y, spacing.x), source, tumour_mask
+
+
+def resample_crop(volume: np.ndarray, seed: tuple, spacing: tuple, out_spacing: tuple,
+                  out_size: tuple, order: int = 1, cval: float = HU_AIR) -> np.ndarray:
+    """
+    Crop of ``out_size`` voxels at ``out_spacing`` mm (both per axis, in the volume's
+    axis order) centred on ``seed`` (voxel indices); ``spacing`` is the volume's own
+    spacing. Axis ``d`` covers seed + (i − out_size[d] // 2) · out_spacing[d] mm for
+    i = 0 … out_size[d] − 1. Interpolation order ``order``, ``cval`` outside the volume.
+    """
+    voxel_axes = [seed[dim] + (np.arange(out_size[dim], dtype=np.float64) - out_size[dim] // 2)
+                  * out_spacing[dim] / spacing[dim] for dim in range(3)]
+    grid = np.stack(np.meshgrid(*voxel_axes, indexing="ij"))
+    return map_coordinates(volume, grid, order=order, mode="constant", cval=cval)
 
 
 def crop_1mm(volume_hu: np.ndarray, seed: tuple, spacing: tuple, size: int = CROP_MM) -> np.ndarray:
@@ -186,10 +212,7 @@ def crop_1mm(volume_hu: np.ndarray, seed: tuple, spacing: tuple, size: int = CRO
     linear interpolation, air outside the scan, scaled as FMCIB expects.
     The crop covers seed − size/2 … seed + size/2 − 1 mm, as in FMCIB's seed-based crop.
     """
-    offsets_mm = np.arange(size, dtype=np.float64) - size // 2              # mm from the seed
-    voxel_axes = [seed[dim] + offsets_mm / spacing[dim] for dim in range(3)]  # voxel coordinates
-    grid = np.stack(np.meshgrid(*voxel_axes, indexing="ij"))
-    hu = map_coordinates(volume_hu, grid, order=1, mode="constant", cval=HU_AIR)
+    hu = resample_crop(volume_hu, seed, spacing, (1.0, 1.0, 1.0), (size, size, size))
     hu = np.maximum(hu, HU_AIR)   # scanner padding outside the field of view (e.g. −2000/−3024)
     return ((hu - HU_AIR) / HU_DIVISOR).astype(np.float32)
 
@@ -326,6 +349,30 @@ def extract_features(patient_ids: list[str], crop_dir: Path, out_csv: Path, weig
     logger.info(f"FMCIB features {features.shape} → {out_csv}")
 
 
+def modelling_patient_ids(cfg: dict, patient: str | None = None) -> list[str]:
+    """R01 patients of the feature CSV, or only ``patient`` (which must be one of them)."""
+    dcfg = cfg.get("data", {})
+    features_df = pd.read_csv(dcfg.get("ct_features_path", "data/ct_semantic_clinical_features.csv"))
+    id_column = dcfg.get("sample_id_col", "Case ID")
+    patient_ids = sorted(str(pid) for pid in features_df[id_column] if str(pid).startswith("R01"))
+    if patient:
+        if patient not in patient_ids:
+            logger.error(f"Patient {patient} is not in the feature CSV")
+            sys.exit(1)
+        patient_ids = [patient]
+    return patient_ids
+
+
+def find_dicom_zip(dicom_root: str, dicom_zip_arg: str | None) -> Path | None:
+    """``--dicom-zip`` if given, else the packed download when the patient folders are not unpacked."""
+    if dicom_zip_arg:
+        return Path(dicom_zip_arg)
+    nsclc_dir = Path(dicom_root) / NSCLC_DIR
+    if not any(nsclc_dir.glob("R01-*/")) and (nsclc_dir / "R01-xxx.zip").exists():
+        return nsclc_dir / "R01-xxx.zip"
+    return None
+
+
 def main():
     setup_logging()
     parser = argparse.ArgumentParser(description="Precompute FMCIB features of the CT tumours")
@@ -349,23 +396,12 @@ def main():
 
     cfg = load_config(Path(args.config).resolve())
     os.chdir(REPO_ROOT)   # the config's relative paths are relative to the repository root
-    icfg, dcfg = cfg.get("imaging", {}), cfg.get("data", {})
+    icfg = cfg.get("imaging", {})
     crop_dir = Path(icfg.get("fmcib_crop_dir", "data/fmcib_crops"))
     out_csv = Path(icfg.get("fmcib_features", "data/fmcib_features.csv"))
 
-    features_df = pd.read_csv(dcfg.get("ct_features_path", "data/ct_semantic_clinical_features.csv"))
-    id_column = dcfg.get("sample_id_col", "Case ID")
-    patient_ids = sorted(str(pid) for pid in features_df[id_column] if str(pid).startswith("R01"))
-    if args.patient:
-        if args.patient not in patient_ids:
-            logger.error(f"Patient {args.patient} is not in the feature CSV")
-            sys.exit(1)
-        patient_ids = [args.patient]
-
-    nsclc_dir = Path(icfg["dicom_root"]) / NSCLC_DIR
-    dicom_zip = Path(args.dicom_zip) if args.dicom_zip else None
-    if dicom_zip is None and not any(nsclc_dir.glob("R01-*/")) and (nsclc_dir / "R01-xxx.zip").exists():
-        dicom_zip = nsclc_dir / "R01-xxx.zip"
+    patient_ids = modelling_patient_ids(cfg, args.patient)
+    dicom_zip = find_dicom_zip(icfg["dicom_root"], args.dicom_zip)
     make_crops(patient_ids, icfg["dicom_root"], icfg.get("coords_csv", "data/aim_nodule_coords.csv"),
                crop_dir, args.overwrite, dicom_zip, args.tmp_dir)
     if args.crops_only or args.patient:

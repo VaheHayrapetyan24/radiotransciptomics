@@ -73,14 +73,26 @@ def load_experiment_config(path: str | Path) -> tuple[dict, Path]:
 
 def uses_cnn_image_token(cfg: dict) -> bool:
     """True when the CT enters as a patch through CTImageEncoder (imaging.encoder: cnn).
-    With imaging.encoder: fmcib it enters as precomputed features in a tokenizer group."""
+    With imaging.encoder: fmcib or ctfm it enters as precomputed features in a tokenizer group."""
     imaging_cfg = cfg.get("imaging", {}) or {}
     return bool(imaging_cfg.get("enabled", False)) and imaging_cfg.get("encoder", "cnn") == "cnn"
 
 
+FOUNDATION_ENCODERS = ("fmcib", "ctfm")   # precomputed foundation-model features
+
+
 def uses_fmcib_features(cfg: dict) -> bool:
+    """True when the CT enters as precomputed foundation-model features (FMCIB or CT-FM),
+    reduced per fold to PCA components in the "ct_fmcib" token group."""
     imaging_cfg = cfg.get("imaging", {}) or {}
-    return bool(imaging_cfg.get("enabled", False)) and imaging_cfg.get("encoder", "cnn") == "fmcib"
+    return (bool(imaging_cfg.get("enabled", False))
+            and imaging_cfg.get("encoder", "cnn") in FOUNDATION_ENCODERS)
+
+
+def foundation_features_path(cfg: dict) -> str:
+    """imaging.fmcib_features or imaging.ctfm_features, by imaging.encoder."""
+    imaging_cfg = cfg.get("imaging", {}) or {}
+    return imaging_cfg.get(f"{imaging_cfg.get('encoder', 'cnn')}_features", "")
 
 
 def validate_config(cfg: dict):
@@ -101,12 +113,15 @@ def validate_config(cfg: dict):
         raise ValueError("tokenizer.projection must be 'mlp' or 'linear'")
 
     imaging_cfg = cfg.get("imaging", {}) or {}
-    if imaging_cfg.get("encoder", "cnn") not in ("cnn", "fmcib"):
-        raise ValueError("imaging.encoder must be 'cnn' or 'fmcib'")
-    if uses_fmcib_features(cfg) and not Path(imaging_cfg.get("fmcib_features", "")).exists():
-        raise FileNotFoundError(f"imaging.fmcib_features not found: "
-                                f"{imaging_cfg.get('fmcib_features')} "
-                                "(run scripts/preprocessing/precompute_fmcib.py first)")
+    encoder = imaging_cfg.get("encoder", "cnn")
+    if encoder not in ("cnn",) + FOUNDATION_ENCODERS:
+        raise ValueError("imaging.encoder must be 'cnn', 'fmcib' or 'ctfm'")
+    if int(imaging_cfg.get("fmcib_pca", 16)) < 0:
+        raise ValueError("imaging.fmcib_pca must be >= 0 (0: all features, no PCA)")
+    if uses_fmcib_features(cfg) and not Path(foundation_features_path(cfg)).exists():
+        raise FileNotFoundError(f"imaging.{encoder}_features not found: "
+                                f"{foundation_features_path(cfg) or '(not set)'} "
+                                f"(run scripts/preprocessing/precompute_{encoder}.py first)")
 
     if int(cfg["training"].get("kfold", 5)) < 2:
         raise ValueError("training.kfold must be >= 2 (K-fold cross-validation)")

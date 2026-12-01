@@ -34,7 +34,7 @@ scripts/                     run from the repository root with `uv run python -m
   check_imaging.py           CT patch pipeline diagnostic
   config_sweep.py            Cartesian config sweeps (one train.py run per combination)
   ssl_pretraining/           rotation / RPL / CPC pretraining of the CT encoder
-  preprocessing/             CT patches, FMCIB features, TCGA matrix, PyRadiomics, SSL patches
+  preprocessing/             CT patches, FMCIB / CT-FM features, TCGA matrix, PyRadiomics, SSL patches
 notebooks/                   exploration notebooks
 data/, outputs/, pretrained_models/   inputs, run outputs and weights (not code)
 ```
@@ -67,6 +67,10 @@ uv run python -m scripts.preprocessing.precompute_patches
 
 ```bash
 uv run python -m scripts.preprocessing.precompute_fmcib --download
+```
+
+```bash
+uv run python -m scripts.preprocessing.precompute_ctfm --download   # needs: uv pip install safetensors
 ```
 
 ```bash

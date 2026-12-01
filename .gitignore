@@ -5,6 +5,8 @@ sweep_configs/**
 data/*
 # FMCIB weights (738 MB, from Zenodo; see scripts/preprocessing/precompute_fmcib.py)
 pretrained_models/fmcib/
+# CT-FM weights (311 MB, from Hugging Face; see scripts/preprocessing/precompute_ctfm.py)
+pretrained_models/ctfm/
 # LaTeX build output (only main.pdf is kept)
 paper/build/
 paper/*.synctex.gz
