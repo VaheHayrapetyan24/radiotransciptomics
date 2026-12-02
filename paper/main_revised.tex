@@ -232,7 +232,7 @@ LIDC-IDRI is a public CT dataset containing 1,018 thoracic CT scans with nodule 
 % Sample-size methods for clinical prediction models show how far a cohort of about 100 patients is from what a model with thousands of outputs would need \cite{Riley2020samplesize}. Choosing hyperparameters on the folds used for evaluation biases the error estimate \cite{Varma2006cv}, as does choosing genes before splitting \cite{Ambroise2002selection}. Permutation tests give per-gene p-values without distributional assumptions; with randomly drawn permutations the p-value should never be zero \cite{Phipson2010permutation}, and sequential stopping saves computation for clearly non-significant genes \cite{Besag1991sequential}. The Holm step-down procedure \cite{Holm1979} combined with \v{S}id\'{a}k's adjustment \cite{Sidak1967} controls the family-wise error rate across genes, and the bootstrap \cite{Efron1979bootstrap} gives confidence intervals for differences between models. TRIPOD+AI gives reporting guidance for prediction models built with machine learning \cite{Collins2024tripodai}.
 
 
-\section{Methods}
+\section{Materials and Methods}
 
 \subsection{The main dataset}\label{the-main-dataset}
 
@@ -276,17 +276,30 @@ Radiomic features were scaled with a robust scaler fitted on the training patien
 
 \subsection{Feature grouping}\label{feature-selection-and-grouping}
 
-For the neural models, features are grouped into tokens. Each PyRadiomics class above forms one group, and the following groups are taken from the GSE103584 dataset \cite{Bakr2018-wf}:
-\begin{itemize}
-    \item Clinical Demographics (5 features)
-    \item Clinical Pathology (6 features)
-    \item Clinical Genomics (3 features)
-    \item Nodule Location (17 features)
-    \item Nodule Morphology (16 features)
-    \item Associated Findings (13 features)
-    \item Internal Emphysema (6 features)
-\end{itemize}
-The first three groups are referred to as clinical features (age, sex, smoking status, histology, lymphovascular and pleural invasion, percentage of ground glass, EGFR/KRAS/ALK mutation status). The rest are semantic CT features. The 16 FMCIB components form one further group when they are used.
+For the neural models, features are grouped into tokens. Each PyRadiomics class above forms one group, and the seven groups in Table~\ref{tab:feature_groups} are taken from the GSE103584 dataset \cite{Bakr2018-wf}. Categorical variables are one-hot encoded, so each category counts as one feature.
+
+\begin{table}[!htbp]
+\centering
+\caption{Feature groups built from the GSE103584 clinical and semantic CT annotations. $n$ is the number of features in the group.}
+\label{tab:feature_groups}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}c>{\raggedright\arraybackslash}X@{}}
+\toprule
+Group & $n$ & Features \\
+\midrule
+Clinical Demographics & 5 & Age; sex (male); smoking status (never, former, current) \\
+Clinical Pathology & 6 & Histology (adenocarcinoma, squamous cell, large cell); lymphovascular invasion; pleural invasion; percentage of ground glass \\
+Clinical Genomics & 3 & EGFR, KRAS and ALK mutation status \\
+\midrule
+Nodule Location & 17 & Axial location (peripheral); lung at the nodule periphery (emphysema, fibrosis, normal, scarring); lobe (RUL, RML, RLL, LUL, LLL, lingula); tumor location (RUL, RML, RLL, LUL, LLL, lingula) \\
+Nodule Morphology & 16 & Nodule attenuation (ordinal); primary margin (smooth, irregular, lobulated, spiculated, poorly defined); secondary margin (same five categories); shape (round, oval, complex, polygonal); calcification \\
+Associated Findings & 13 & Centrilobular/diffuse RB-type nodules; satellite nodules; contralateral nodules; pleural, vessel and bronchus attachment; pleural retraction; entering airway; bronchovascular bundle thickening; vascular convergence; septal thickening; centrilobular nodules; air bronchogram \\
+Internal Emphysema & 6 & Emphysema; fibrosis; emphysema severity; internal necrosis; internal cavitation; internal reticulation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The first three groups are referred to as clinical features, and the other four as semantic CT features. The 16 FMCIB components form one further group when they are used.
 
 \subsection{FMCIB features}\label{fmcib-features}
 
@@ -474,7 +487,7 @@ with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the al
 
 \subsection{Pretraining the image encoder}\label{sec:pretrain-cnn}
 
-The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, with no RNA expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task of Taleb et al.~\cite{3d-self-supervised-methods}, which is based on Gidaris et al.~\cite{Gidaris2018rotation}. Each CT volume is accompanied by it's tumor-mask, giving us two channels of volumes, $x \in \mathbb{R}^{2 \times 64^3}$. The same rotations are applied on both volumes. There are 10 orientations by which the volumes are rotated, the orientation is chosen uniformly at random. The orientations are the identity, rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Fig.~\ref{fig:resnet_architecture}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout) then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
+The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, with no RNA expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task of Taleb et al.~\cite{3d-self-supervised-methods}, which is based on Gidaris et al.~\cite{Gidaris2018rotation}. Each CT volume is accompanied by it's tumor-mask, giving us two channels of volumes, $x \in \mathbb{R}^{2 \times 64^3}$. The same rotations are applied on both volumes. There are 10 orientations by which the volumes are rotated, the orientation is chosen uniformly at random. The orientations are the identity, rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Figure~\ref{fig:resnet_architecture}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout) then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
 
 \begin{figure}[!htbp]
 \centering
@@ -621,24 +634,6 @@ To the best of our knowledge, no published work predicts gene expression from CT
 
 Closer to the genome-wide setting of HE2RNA, we trained our best performing low-rank FMCIB model on all genes that pass the filters (detected in at least 70\% of training patients and present in TCGA). Results are presented in Table~\ref{tab:all_genes}.
 
-\begin{table}[ht]
-\centering
-\caption{Low-rank FMCIB model on all genes (10,595 genes, $n = 117$).}
-\label{tab:all_genes}
-\small
-\begin{tabular}{@{}lc@{}}
-\toprule
-Metric & Value \\
-\midrule
-Pooled mean / median per-gene $r$ & 0.132 / 0.120 \\
-Fold-mean $r$ & 0.140 \\
-Significant genes (Holm--\v{S}id\'{a}k, 2.2M permutations) & 421 (4.0\%) \\
-Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-
 Table~\ref{tab:he2rna} compares our best model side with HE2RNA \cite{he2rna} on TCGA lung cancer. We mainly present this to show how the two settings differ, not to rank the two models.
 
 \begin{table}[ht]
@@ -663,6 +658,25 @@ Genes with $r > 0.20$ & $\geq$ 15,391 (all significant genes clear 0.20) & 995 /
 \bottomrule
 \end{tabularx}
 \end{table}
+
+
+\begin{table}[ht]
+\centering
+\caption{Low-rank FMCIB model on all genes (10,595 genes, $n = 117$).}
+\label{tab:all_genes}
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+Metric & Value \\
+\midrule
+Pooled mean / median per-gene $r$ & 0.132 / 0.120 \\
+Fold-mean $r$ & 0.140 \\
+Significant genes (Holm--\v{S}id\'{a}k, 2.2M permutations) & 421 (4.0\%) \\
+Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 
 HE2RNA has a large advantage for four reasons.
 \begin{enumerate}
