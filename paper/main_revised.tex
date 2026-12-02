@@ -357,9 +357,9 @@ The baseline (Figure~\ref{fig:baseline_architecture}) predicts the scores from t
 $$\hat{s}_j = \beta_j^\top x + b_j, \qquad j = 1, \dots, k,$$
 where each penalty is chosen by leave-one-out cross-validation on the training patients \cite{Pedregosa2011sklearn}. Then the scores are mapped back to the genes,
 $$\hat{y} = W^\top \hat{s}.$$
-This is reduced-rank regression \cite{Izenman1975rrr} where the gene axes are selected upfront from an external cohort. This is the linear part of the metagene approach of Gevaert et al.~\cite{Gevaert2012nsclc} and Zhou et al.~\cite{Zhou2018map}. We conducted experiments with the choice of the $k$ value  $\in \{5, \dots, 50\}$. At most the mean per-gene $r$ was changed by 0.004, so $k = 20$ was kept.
+This is reduced-rank regression \cite{Izenman1975rrr} where the gene axes are selected upfront from an external cohort. This is the linear part of the metagene approach of Gevaert et al.~\cite{Gevaert2012nsclc} and Zhou et al.~\cite{Zhou2018map}. We repeated the baseline with $k \in \{5, 10, 15, 20, 30, 40, 50\}$ (Table~\ref{tab:abl_k}). The mean per-gene $r$ changed by at most 0.004 (at $k = 5$), and none of the paired differences was significant, so $k = 20$ was kept.
 
-We also experimented with fitting the same model with other inputs (semantic and radiomic features, all features), and also estimated the axes on the fold's training patients intead of TCGA. The model presented performed best on 1,765 shared genes (out of 2,000), so it was kept as a baseline, and the other two models are compared to it (Section~\ref{results}).
+We also fitted the same model with other inputs (semantic and radiomic features alone, together with the clinical features, and all tabular features), and estimated the axes on the fold's training patients instead of TCGA (Table~\ref{tab:abl_inputs}). Clinical inputs with TCGA axes performed best on the 1,765 shared genes (out of 2,000). Adding the semantic and radiomic features lowered the mean $r$ from 0.217 to 0.135, and they alone gave 0.096, and axes estimated on the training patients lowered it to 0.188. Hence this model was kept as the baseline, and the other two models are compared to it (Section~\ref{results}).
 
 \subsection{Transformer with pretrained image encoder and gene decoder}\label{sec:transformer-decoder}
 
@@ -470,7 +470,9 @@ where $f_\theta$ is a small network that outputs $k = 20$ scores, $\sigma \in \m
 
 \paragraph{Shuffled-imaging control.} To check that any gain comes from the imaging itself, each configuration was also trained with imaging inputs shuffled between patients. The clinical and expression data were kept aligned.
 
-\paragraph{Design choices.} We reached this configuration by an ablation, where we ran each configuration along with the shuffled version. We experimented with replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval, so we concluded that the attention layer is not essential to this model.
+\todo{the Table~\ref{tab:abl_ladder} need to review it again. I don't like s3}
+
+\paragraph{Design choices.} We reached this configuration through a sequence of ablation steps, where we ran each configuration alongside its shuffled-CT control (Table~\ref{tab:abl_ladder}, Figure~\ref{fig:abl_ladder}). The steps were: replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. With the large transformer (steps s0--s2), the 95\% CIs of the gain spanned about $-0.05$ to $+0.05$, and the shuffled controls fell 0.08--0.13 below the baseline. The small model (s3) narrowed the CI to about $\pm 0.02$. With FMCIB features (s4), it is the only configuration whose CI excludes zero ($+0.017$, 95\% CI $+0.002$ to $+0.034$). Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval (Table~\ref{tab:abl_mixer}). \todo[inline]{maybe no need to mention this} Paired against attention, mean pooling gave $-0.001$ (95\% CI $-0.006$ to $+0.005$) and the MLP gave $+0.008$ ($-0.007$ to $+0.023$). We therefore concluded that the attention layer is not essential to this model.
 
 
 \subsection{Loss function}\label{sec:loss}
@@ -713,6 +715,92 @@ In summary, routine CT combined with clinical information predicts about one in 
 
 
 \section{Appendix}
+
+\subsection{Ablation results}\label{app:ablations}
+
+All results are on the 1,765 shared genes, $n = 117$, pooled out-of-fold, with the same folds as Section~\ref{results-setup}. ``Sig.'' is the number of significant genes (Holm--\v{S}id\'{a}k, 400k permutations). Counts can differ by a few genes between reruns of an identical model because of Monte Carlo noise in the permutation $p$-values.
+
+\begin{table}[H]
+\centering
+\caption{Clinical low-rank baseline: number of gene axes $k$. Axes estimated on TCGA (the baseline) or on the fold's GSE training patients.}
+\label{tab:abl_k}
+\small
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{TCGA axes} & \multicolumn{2}{c}{GSE-train axes} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+$k$ & Mean $r$ & $\Delta$ vs $k{=}20$ & Sig. & Mean $r$ & Sig. \\
+\midrule
+5  & 0.221 & $+0.004$ & 342 & 0.189 & 310 \\
+10 & 0.216 & $-0.001$ & 336 & 0.192 & 314 \\
+15 & 0.217 & $-0.000$ & 332 & 0.191 & 314 \\
+\textbf{20} & \textbf{0.217} & -- & \textbf{335} & 0.188 & 312 \\
+30 & 0.218 & $+0.000$ & 334 & 0.187 & 302 \\
+40 & 0.217 & $-0.000$ & 338 & 0.187 & 299 \\
+50 & 0.217 & $-0.000$ & 337 & 0.187 & 303 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Linear baselines by input features ($k = 20$). Mean per-gene $r$, with significant genes in brackets. Semantic + radiomic are the CT feature groups of the tokenizer (no FMCIB). Clinical + semantic + radiomic are all tokenizer groups. All features are every tabular column, including ones outside the groups.}
+\label{tab:abl_inputs}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Inputs & Ridge & Low-rank, TCGA axes & Low-rank, GSE-train axes \\
+\midrule
+Clinical & 0.135 (263) & \textbf{0.217 (332)} & 0.188 (305) \\
+Semantic + radiomic & 0.041 (51) & 0.096 (66) & 0.067 (19) \\
+Clinical + semantic + radiomic & 0.053 (74) & 0.135 (173) & 0.085 (55) \\
+All features & 0.053 (76) & 0.132 (157) & 0.091 (58) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Design ablation of the residual model. Each step changes the previous one (s2 starts from s1a). The gain is the change in mean per-gene $r$ over the clinical offset alone ($r = 0.217$), with a 95\% paired patient bootstrap CI. Shuffled CT is the same configuration with the imaging inputs permuted between patients. $^\dagger$s3 also uses $d_\text{ff}$ 128, a linear token projection, weight decay $10^{-2}$ and batch size 32.}
+\label{tab:abl_ladder}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}Xcccc@{}}
+\toprule
+Step & Change & Mean $r$ & Sig. & Gain, real CT & Gain, shuffled CT \\
+\midrule
+s0  & Transformer + gene decoder on the residual, alignment loss & 0.233 & 358 & $+0.015$ [$-0.022$, $+0.055$] & $-0.113$ [$-0.155$, $-0.073$] \\
+s1a & Alignment loss off & 0.208 & 307 & $-0.010$ [$-0.053$, $+0.033$] & $-0.114$ [$-0.161$, $-0.068$] \\
+s1b & + learned residual gate & 0.179 & 211 & $-0.038$ [$-0.080$, $+0.001$] & $-0.080$ [$-0.121$, $-0.038$] \\
+s2  & Gene decoder $\rightarrow$ low-rank head (from s1a) & 0.218 & 286 & $+0.000$ [$-0.040$, $+0.040$] & $-0.131$ [$-0.177$, $-0.086$] \\
+s3  & Smaller model, $d_\text{model}$ 256 $\rightarrow$ 64$^\dagger$ & 0.228 & 367 & $+0.011$ [$-0.007$, $+0.028$] & $-0.036$ [$-0.054$, $-0.018$] \\
+\textbf{s4} & $64^3$ CNN patch $\rightarrow$ FMCIB (final) & \textbf{0.234} & 361 & $\mathbf{+0.017}$ [$+0.002$, $+0.034$] & $-0.031$ [$-0.045$, $-0.017$] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/ablation_gain.pdf}
+\caption{Gain over the clinical baseline for each ablation step in Table~\ref{tab:abl_ladder}, with real and shuffled CT inputs (95\% CI).}
+\label{fig:abl_ladder}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Token mixer of the low-rank FMCIB model (s4), with everything else unchanged. The MLP takes the concatenated feature columns, with a hidden width of 206 to match the size of the attention layer.}
+\label{tab:abl_mixer}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Mixer & Mean $r$ & Sig. & Gain, real CT & Gain, shuffled CT & Genes improved \\
+\midrule
+Attention (final) & 0.234 & 366 & $+0.017$ [$+0.002$, $+0.034$] & $-0.031$ [$-0.045$, $-0.017$] & 64.5\% \\
+Mean pooling & 0.234 & 367 & $+0.017$ [$+0.005$, $+0.029$] & $-0.021$ [$-0.031$, $-0.011$] & 67.5\% \\
+MLP & 0.243 & 379 & $+0.025$ [$+0.006$, $+0.046$] & $-0.029$ [$-0.053$, $-0.004$] & 69.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 
 
 \begin{table}[H]

@@ -120,3 +120,20 @@ uv run python -m scripts.compare_models --run transformer_mlp_proj=outputs/run_1
 ```
 
 Outputs: `summary.csv`, `pairwise.csv`, `thresholds.csv`, `per_gene.csv`, `report.txt` in each folder.
+
+## Ablations (reviewer comment on §4.1 / §4.3, 2026-12-02)
+
+All on the 1,765 shared genes, n = 117, pooled out-of-fold. Full tables (CSV + LaTeX) in
+`outputs/comparison_ablation/`; paper appendix tables `tab:abl_k`, `tab:abl_inputs`, `tab:abl_ladder`, `tab:abl_mixer`.
+
+- **k sweep (clinical baseline, TCGA axes):** mean r 0.216–0.221 for k ∈ {5,…,50}. Largest change vs k = 20 is +0.004 at k = 5 (paired CI −0.003 to +0.011); k = 50 − k = 20: −0.000 (−0.002 to +0.002). GSE-train axes: 0.187–0.192 at every k.
+- **Inputs (k = 20, TCGA axes):** clinical 0.217 > clinical + semantic + radiomic 0.135 ≈ all 0.132 > semantic + radiomic 0.096. Ridge and GSE-train axes are lower for every input set.
+- **Design steps (gain over clinical offset, real / shuffled CT):** s0 +0.015 / −0.113; s1a −0.010 / −0.114; s1b −0.038 / −0.080; s2 +0.000 / −0.131; s3 +0.011 / −0.036; s4 +0.017 [+0.002, +0.034] / −0.031. Only s4 has a CI above 0.
+- **Mixer (s4 with everything else fixed), rerun on current code:** attention +0.017 (reproduces s4), mean pooling +0.017, MLP (hidden 206) +0.025. Paired vs attention: mean pooling −0.001 (−0.006 to +0.005), MLP +0.008 (−0.007 to +0.023). The earlier `sweep_configs/attn` attention runs (run_1794573629, run_1794573687) did not reproduce s4 and are superseded.
+
+```bash
+sweep_configs/ablation/run_all.sh          # k sweep, semantic+radiomic baseline, mixer runs (~40 min)
+uv run python -m scripts.ablation_tables   # tables + outputs/comparison_ablation/ablation_gain.pdf
+uv run python -m scripts.compare_models --run attention=outputs/run_1796221190 --run meanpool=outputs/run_1796221522 --run mlp=outputs/run_1796221811 --out outputs/comparison_ablation/mixer_pairwise
+uv run python -m scripts.compare_models --run k5=outputs/baseline_clinical_1796221036/tcga_pca --run k20=outputs/baseline_clinical_1796221093/tcga_pca --run k50=outputs/baseline_clinical_1796221156/tcga_pca --out outputs/comparison_ablation/k_pairwise
+```
