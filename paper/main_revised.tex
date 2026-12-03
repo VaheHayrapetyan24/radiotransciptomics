@@ -658,6 +658,8 @@ Only the low-rank FMCIB model beats the clinical baseline, and only narrowly.The
 
 The resulting metrics of each model on the shared 1,765 genes is presented in Table~\ref{tab:main_results}. The differences of mean per-gene r between the models, confidence intervals and percentage of improved genes is presented in Table~\ref{tab:paired_differences}.
 
+Figure~\ref{fig:gene_scatter} compares the models gene by gene. The per-gene correlations of the low-rank model follow those of the baseline closely ($r = 0.96$ between them), with most genes slightly above the diagonal. Those of the Transformer differ more ($r = 0.73$). It is significant for 80 genes that the baseline misses, and misses 100 that the baseline finds. 229 genes are significant in all three models (Figure~\ref{fig:shared_genes}).
+
 \begin{table}[ht]
 \centering
 \caption{Main results (1,765 genes, $n = 117$). Best value per row in bold.}
@@ -698,6 +700,14 @@ Low-rank FMCIB $-$ transformer decoder & $+0.027$ & $-0.010$ to $+0.065$ & 63.0\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/gene_correlation_scatter.pdf}
+\caption{Per-gene Pearson $r$ of the three models (pooled out-of-fold, $n = 117$, 1,765 genes). Clinical is the clinical low-rank baseline, Low-rank the low-rank FMCIB model and Transformer the transformer decoder. (a--c) Each point is one gene, with one model's $r$ on each axis. The genes above the diagonal are predicted better by the model on the $y$ axis. The colour shows in which of the two models the gene is significant (Holm--\v{S}id\'{a}k, $\alpha = 0.05$). The text in each panel gives the median per-gene difference ($y - x$), the share of genes above the diagonal and the correlation between the two models' per-gene $r$. (d) The 20 genes with the highest mean $r$ among the 229 genes significant in all three models, with each model's $r$ (darker is higher). The entire list of 229 genes is depicted in Figure~\ref{fig:shared_genes}.}
+\label{fig:gene_scatter}
+% figure: outputs/plots/gene_correlation/comparison_encoder_v3_combined.pdf (scripts.plot_gene_correlation --combined 5.95,5.45), from outputs/comparison_encoder_v3/per_gene.csv: baseline, lowrank_fmcib (run_1794508104), transformer_v3 (run_1796278656)
+\end{figure}
 
 \subsection{Comparison with HE2RNA}\label{results-he2rna}
 
@@ -921,6 +931,20 @@ $n = 1{,}046$, 30,839 genes & 0.14 \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Genes predicted by all models}\label{app:shared_genes}
+
+Figure~\ref{fig:shared_genes} lists the 229 genes that are significant in all three models, with each model's pooled out-of-fold correlation.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{figures/shared_genes_heatmap.pdf}
+\caption{Per-gene Pearson $r$ (pooled out-of-fold, $n = 117$) of the 229 genes that are significant (Holm--\v{S}id\'{a}k, $\alpha = 0.05$) in all three models: the clinical low-rank baseline, the low-rank residual model with FMCIB and the transformer. Genes are sorted by their mean $r$ over the three models, top to bottom and then left to right.}
+\label{fig:shared_genes}
+% figure: outputs/plots/gene_correlation/comparison_encoder_v3_heatmap_page.pdf (scripts.plot_gene_correlation --heatmap-page 5.95,6.65), from outputs/comparison_encoder_v3/per_gene.csv: baseline, lowrank_fmcib (run_1794508104), transformer_v3 (run_1796278656)
+\end{figure}
+
+\clearpage
 
 \paragraph{Python package versions.}\label{par:python-package-versions}
 
