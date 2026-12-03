@@ -428,7 +428,7 @@ imaging:
   dicom_root: "/media/vahe/Samsung SSD980/imaging_project/manifest-1622561851074"
 
   # CT encoder pretrained with scripts/ssl_pretraining/rotation.py
-  pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt"
+  pretrained_encoder: "pretrained_models/pretrained_encoder_rot_idri_64_4_layer_v3.pt"
 
   # Patch cache — one .npy per patient, written by scripts/preprocessing/precompute_patches.py
   # (nodule coordinates come from coords_csv — no AIM XMLs needed)

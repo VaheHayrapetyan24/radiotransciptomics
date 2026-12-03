@@ -44,7 +44,7 @@ Architectures\\
 \noindent\rule{\textwidth}{0.4pt}
 
 \begin{abstract}
-     Non-small cell lung cancer (NSCLC) remains one of the most common and fatal types of cancer. Tumor gene expression aids the prognosis and treatment process, but first it requires an invasive procedure of tissue extraction. Radiotranscriptomics offers a possible non-invasive alternative. This thesis studies how much of the tumor transcriptome can be predicted from routine CT and clinical information. We use the GSE103584 cohort (117 patients) with radiologist-scored semantic features, PyRadiomics features, CT patches and features from the FMCIB CT foundation model. From TCGA lung expression, we extract fixed gene axes and pretrain a gene decoder. CT scans and segmentation masks from LIDC-IDRI and NSCLC-Radiomics were used as unlabeled data to pretrain a CT encoder. Three models are compared under 5-fold cross-validation, with per-gene permutation tests and Holm--\v{S}id\'{a}k correction: a clinical low-rank ridge baseline, a transformer with a pretrained gene decoder and CT encoder, and a low-rank residual model that adds imaging and FMCIB features to the clinical baseline. On 1,765 highly variable genes, the clinical baseline reaches a mean per-gene correlation of 0.217 with 332 significantly predicted genes, the transformer 0.202 with 282, and the low-rank residual model 0.235 with 361 (20.5\%). The residual model is the only model that improves on the clinical baseline ($+0.017$, 95\% CI $+0.002$ to $+0.034$). Most of the predictable expression is therefore explained by clinical variables. CT adds a small but measurable amount, carried mainly by the radiologists' semantic features, and the larger transformer does not benefit from its capacity at this sample size.
+     Non-small cell lung cancer (NSCLC) remains one of the most common and fatal types of cancer. Tumor gene expression aids the prognosis and treatment process, but first it requires an invasive procedure of tissue extraction. Radiotranscriptomics offers a possible non-invasive alternative. This thesis studies how much of the tumor transcriptome can be predicted from routine CT and clinical information. We use the GSE103584 cohort (117 patients) with radiologist-scored semantic features, PyRadiomics features, CT patches and features from the FMCIB CT foundation model. From TCGA lung expression, we extract fixed gene axes and pretrain a gene decoder. CT scans and segmentation masks from LIDC-IDRI and NSCLC-Radiomics were used as unlabeled data to pretrain a CT encoder. Three models are compared under 5-fold cross-validation, with per-gene permutation tests and Holm--\v{S}id\'{a}k correction: a clinical low-rank ridge baseline, a transformer with a pretrained gene decoder and CT encoder, and a low-rank residual model that adds imaging and FMCIB features to the clinical baseline. On 1,765 highly variable genes, the clinical baseline reaches a mean per-gene correlation of 0.217 with 332 significantly predicted genes, the transformer 0.207 with 312, and the low-rank residual model 0.235 with 361 (20.5\%). The residual model is the only model that improves on the clinical baseline ($+0.017$, 95\% CI $+0.002$ to $+0.034$). Most of the predictable expression is therefore explained by clinical variables. CT adds a small but measurable amount, carried mainly by the radiologists' semantic features, and the larger transformer does not benefit from its capacity at this sample size.
 \end{abstract}
 
 \section{Introduction}\label{introduction}
@@ -491,6 +491,8 @@ with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the al
 
 The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, with no RNA expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task of Taleb et al.~\cite{3d-self-supervised-methods}, which is based on Gidaris et al.~\cite{Gidaris2018rotation}. Each CT volume is accompanied by it's tumor-mask, giving us two channels of volumes, $x \in \mathbb{R}^{2 \times 64^3}$. The same rotations are applied on both volumes. There are 10 orientations by which the volumes are rotated, the orientation is chosen uniformly at random. The orientations are the identity, rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Figure~\ref{fig:resnet_architecture}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout) then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
 
+We held out a random 10\% of the patches (130) as a validation set, then he encoder was trained on the remaining 1,166 patches (batch size 16, AdamW, learning rate $10^{-4}$, weight decay $10^{-4}$, cosine schedule over at most 2,000 epochs). We employed early stopping once the validation cross-entropy had not improved for 15 epochs, and we kept the weights with the lowest validation cross-entropy (epoch 52). These weights identify the applied rotation in 81.3\% of the training patches (cross-entropy 0.55) and in 62.1\% of the validation patches (cross-entropy 1.06). Random guessing among the 10 rotations would give 10\% accuracy and a cross-entropy of $\ln 10 = 2.30$.
+
 \begin{figure}[!htbp]
 \centering
 \resizebox{0.85\textwidth}{!}{\input{figures/pretraining.tex}}\\[4pt]
@@ -512,11 +514,11 @@ The image encoder was pretrained on the 1,296 CT and mask patches of Section~\re
 
 \subsection{Pretraining the gene decoder on TCGA}\label{sec:pretrain-decoder}
 
-TCGA includes RNA-seq for 1,047 lung tumors without CT data. We pretrained the gene side of the transformer on TCGA data as a masked-expression autoencoder \cite{He2022mae}. This approach is also used by single-cell foundation models \cite{Theodoris2023geneformer, Cui2024scgpt}.
+TCGA includes RNA-seq for 1,017 lung tumors without CT data. We pretrained the gene side of the transformer on TCGA data as a masked-expression autoencoder \cite{He2022mae}. This approach is also used by single-cell foundation models \cite{Theodoris2023geneformer, Cui2024scgpt}.
 
 We compile a gene vocabulary of the 4,000 most variable TCGA genes that pass the detection filter and which also appear in GSE103584. 
 
-For each tumor, 50\% of the genes are masked (Figure~\ref{fig:pretraining}b). The RNA encoder receives the masked expression and the mask $[x \odot m,\ m]$, and compresses it into $K = 8$ latent tokens. The gene decoder (Section~\ref{sec:transformer-decoder}) reconstructs expression from these tokens, and the loss is the MSE on the masked genes only. Each step decodes a random subset of 1,000 vocabulary genes. \todo{this is kind of stupid. need to try "pretraining" during training with pos encoding using the same genes as training} The decoder has no gene position encoding, so any subset is valid. We ran the training for 300 epochs (batch size 32, AdamW, learning rate $3\times10^{-4}$, weight decay $10^{-4}$). We held out 10\% of the samples for logging purposes only.
+For each tumor, 50\% of the genes are masked (Figure~\ref{fig:pretraining}b). The RNA encoder receives the masked expression and the mask $[x \odot m,\ m]$, and compresses it into $K = 8$ latent tokens. The gene decoder (Section~\ref{sec:transformer-decoder}) reconstructs expression from these tokens, and the loss is the MSE on the masked genes only. Each step decodes a random subset of 1,000 vocabulary genes. \todo{this is kind of stupid. need to try "pretraining" during training with pos encoding using the same genes as training} The decoder has no gene position encoding, so any subset is valid. We ran the training for 300 epochs (batch size 32, AdamW, learning rate $3\times10^{-4}$, weight decay $10^{-4}$). We held out 10\% of the tumors for logging purposes only. With fixed masks at the same 50\% ratio, the final model reconstructs the masked genes with $R^2 = 0.599$ (mean per-gene $r = 0.783$) on the 915 training tumors and $R^2 = 0.546$ ($r = 0.746$) on the 102 held-out tumors.
 
 \subsection{Training on the main dataset}\label{sec:training}
 
@@ -585,7 +587,7 @@ The compared models are listed in Table~\ref{tab:compared_models}. ``Best baseli
 
 For the Transformer model we used MLP token projection because it performed better than the linear version. The linear token projection version gave $r = 0.178$ with 211 significant genes. The difference of pooled mean per-gene r was $0.024$, with 95\% CI of $-0.051$ to $+0.004$. 35\% of genes improved.
 
-The Transformer model is the weakest of the three, but the difference is not significant. It is 0.015 below the clinical-only linear model in $r$ (CI $-0.061$ to $+0.032$) and 0.033 below the low-rank model (CI $-0.004$ to $+0.070$). The 6.9M parameters over a cohort of this size is overkill, and it does not beat the baseline with just 20 ridge maps on only the clinical variables. 
+The Transformer model is the weakest of the three, but the difference is not significant. It is 0.010 below the clinical-only linear model in $r$ (CI $-0.054$ to $+0.034$) and 0.027 below the low-rank model (CI $-0.010$ to $+0.065$). The 6.9M parameters over a cohort of this size is overkill, and it does not beat the baseline with just 20 ridge maps on only the clinical variables. 
 
 Only the low-rank FMCIB model beats the clinical baseline, and only narrowly.The CI excludes 0 and the gain is consistent across genes (64.5\% improve), but its size is $+0.017$ in $r$. We can deduce that the baseline already explains most of what is predictable, at least on this dataset.
 
@@ -600,15 +602,15 @@ The resulting metrics of each model on the shared 1,765 genes is presented in Ta
 \toprule
 Metric & 1 Baseline & 2 Transformer decoder & 3 Low-rank FMCIB \\
 \midrule
-Pooled mean per-gene $r$ & 0.217 & 0.202 & \textbf{0.235} \\
-Pooled median per-gene $r$ & 0.215 & 0.193 & \textbf{0.227} \\
-Mean per-gene Spearman & 0.208 & 0.208 & \textbf{0.231} \\
-Mean per-gene $R^2$ & 0.062 & 0.032 & \textbf{0.069} \\
-Genes with $r > 0$ & 90.1\% & 89.3\% & \textbf{93.1\%} \\
-Genes with $r > 0.5$ & 5.5\% & 5.2\% & \textbf{6.7\%} \\
-Fold-mean $r$ & 0.226 & 0.206 & \textbf{0.242} \\
-Significant genes (Holm--\v{S}id\'{a}k) & 332 (18.8\%) & 282 (16.0\%) & \textbf{361 (20.5\%)} \\
-Genes with pooled $r > 0.20$ & 940 & 852 & \textbf{995} \\
+Pooled mean per-gene $r$ & 0.217 & 0.207 & \textbf{0.235} \\
+Pooled median per-gene $r$ & 0.215 & 0.201 & \textbf{0.227} \\
+Mean per-gene Spearman & 0.208 & 0.211 & \textbf{0.231} \\
+Mean per-gene $R^2$ & 0.062 & 0.038 & \textbf{0.069} \\
+Genes with $r > 0$ & 90.1\% & 90.2\% & \textbf{93.1\%} \\
+Genes with $r > 0.5$ & 5.5\% & 5.3\% & \textbf{6.7\%} \\
+Fold-mean $r$ & 0.226 & 0.214 & \textbf{0.242} \\
+Significant genes (Holm--\v{S}id\'{a}k) & 332 (18.8\%) & 312 (17.7\%) & \textbf{361 (20.5\%)} \\
+Genes with pooled $r > 0.20$ & 940 & 888 & \textbf{995} \\
 Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
 \bottomrule
 \end{tabularx}
@@ -624,8 +626,8 @@ Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
 Comparison & $\Delta$ mean $r$ & 95\% CI & Genes improved \\
 \midrule
 Low-rank FMCIB $-$ baseline & \textbf{+0.017} & $+0.002$ to $+0.034$ & 64.5\% \\
-Transformer decoder $-$ baseline & $-0.015$ & $-0.061$ to $+0.032$ & 42.8\% \\
-Low-rank FMCIB $-$ transformer decoder & $+0.033$ & $-0.004$ to $+0.070$ & 63.1\% \\
+Transformer decoder $-$ baseline & $-0.010$ & $-0.054$ to $+0.034$ & 42.7\% \\
+Low-rank FMCIB $-$ transformer decoder & $+0.027$ & $-0.010$ to $+0.065$ & 63.0\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -700,7 +702,7 @@ We conclude that clinical variables explain most of the predictable expression. 
 
 Occluding token groups shows that the semantic groups \emph{associated findings} and \emph{nodule morphology} carry the gain. FMCIB features change the predictions but carry no gain on their own beyond these features.
 
-The transformer with a TCGA-pretrained gene decoder (6.9M parameters) does not beat the clinical linear model ($-0.015$, 95\% CI $-0.061$ to $+0.032$). This agrees with evidence that simple models remain strong on small tabular datasets \cite{Grinsztajn2022tabular}. Borrowing structure in the form of fixed gene axes from outside the main cohort did help though.
+The transformer with a TCGA-pretrained gene decoder (6.9M parameters) does not beat the clinical linear model ($-0.010$, 95\% CI $-0.054$ to $+0.034$). This agrees with evidence that simple models remain strong on small tabular datasets \cite{Grinsztajn2022tabular}. Borrowing structure in the form of fixed gene axes from outside the main cohort did help though.
 
 HE2RNA predicts about half of all genes significantly from H\&E slides of the sequenced tissue at about ten times our sample size \cite{he2rna}. Our results are not directly comparable, because modality, sample size, gene set and null hypothesis all differ, and almost every difference favours HE2RNA. On all 10,595 genes that pass the filters, our best model predicts 421 genes significantly.
 

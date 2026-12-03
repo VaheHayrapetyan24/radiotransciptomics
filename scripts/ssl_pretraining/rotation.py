@@ -31,7 +31,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from utils.training.ssl_pretraining import make_loader, pretrain, ssl_arg_parser, volume_paths
+from utils.training.ssl_pretraining import (make_loader, pretrain, split_paths, ssl_arg_parser,
+                                            volume_paths)
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +87,21 @@ class RotationVolumeDataset(torch.utils.data.Dataset):
         return torch.from_numpy(rotate_volume(v, rot)), torch.tensor(rot, dtype=torch.long)
 
 
+class AllRotationsDataset(torch.utils.data.Dataset):
+    """Deterministic hold-out set: every volume under each of the 10 rotations."""
+
+    def __init__(self, volume_paths):
+        self.paths = list(volume_paths)
+
+    def __len__(self):
+        return len(self.paths) * N_ROTATIONS
+
+    def __getitem__(self, idx):
+        path_idx, rot = divmod(idx, N_ROTATIONS)
+        v = np.load(self.paths[path_idx]).astype(np.float32)
+        return torch.from_numpy(rotate_volume(v, rot)), torch.tensor(rot, dtype=torch.long)
+
+
 # ---------------------------------------------------------------------------
 # 2. The model
 # ---------------------------------------------------------------------------
@@ -119,11 +135,14 @@ class Rotation3D(nn.Module):
 # ---------------------------------------------------------------------------
 
 def pretrain_rotation(paths, encoder, save_path, feat_dim=256, epochs=100, batch_size=16,
-                      lr=1e-4, patience=70, num_workers=4, device="cuda"):
+                      lr=1e-4, patience=70, num_workers=4, device="cuda", holdout_paths=(), monitor="train"):
     loader = make_loader(RotationVolumeDataset(paths), batch_size, num_workers)
+    val_loader = (make_loader(AllRotationsDataset(holdout_paths), batch_size, num_workers,
+                              train=False) if holdout_paths else None)
     # chance level: loss ln(10) = 2.303, accuracy 0.10
     return pretrain(Rotation3D(encoder, feat_dim), loader, epochs, save_path,
-                    lr=lr, patience=patience, device=device)
+                    lr=lr, patience=patience, device=device, val_loader=val_loader,
+                    monitor=monitor)
 
 
 if __name__ == "__main__":
@@ -134,7 +153,13 @@ if __name__ == "__main__":
     args = ssl_arg_parser("3D rotation pretraining",
                           "pretrained_models/pretrained_encoder_rot_idri_64_4_layer.pt",
                           patience=70).parse_args()
+    from utils.config import set_seed
+    set_seed(args.seed)
+    train_paths, holdout_paths = split_paths(volume_paths(args.data_dir), args.holdout_frac,
+                                             args.seed)
+    logging.info(f"Volumes: {len(train_paths)} train / {len(holdout_paths)} hold-out")
     encoder = CTImageEncoder(in_channels=2, d_model=256, dropout=0.1)
-    pretrain_rotation(volume_paths(args.data_dir), encoder, args.save_path, epochs=args.epochs,
+    pretrain_rotation(train_paths, encoder, args.save_path, epochs=args.epochs,
                       batch_size=args.batch_size, lr=args.lr, patience=args.patience,
-                      num_workers=args.num_workers, device=args.device)
+                      num_workers=args.num_workers, device=args.device,
+                      holdout_paths=holdout_paths, monitor=args.monitor)
