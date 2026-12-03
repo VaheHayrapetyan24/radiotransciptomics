@@ -664,6 +664,7 @@ Figure~\ref{fig:gene_scatter} compares the models gene by gene. The per-gene cor
 \centering
 \caption{Main results (1,765 genes, $n = 117$). Best value per row in bold.}
 \label{tab:main_results}
+% fold-mean SD: SD (ddof=1) over the 5 folds of each fold's mean per-gene r on the same genes (fold_k/trained_per_gene.csv)
 % runs: baseline outputs/baseline_clinical_1794489420/tcga_pca | transformer outputs/run_1796278656 | low-rank FMCIB outputs/run_1794508104 | report outputs/comparison_encoder_v3 (see RUN PROVENANCE at the start of Results)
 \small
 \begin{tabularx}{\textwidth}{@{}Xccc@{}}
@@ -676,7 +677,7 @@ Mean per-gene Spearman & 0.208 & 0.211 & \textbf{0.231} \\
 Mean per-gene $R^2$ & 0.062 & 0.038 & \textbf{0.069} \\
 Genes with $r > 0$ & 90.1\% & 90.2\% & \textbf{93.1\%} \\
 Genes with $r > 0.5$ & 5.5\% & 5.3\% & \textbf{6.7\%} \\
-Fold-mean $r$ & 0.226 & 0.214 & \textbf{0.242} \\
+Fold-mean $r$ (mean $\pm$ SD over 5 folds) & 0.226 $\pm$ 0.032 & 0.214 $\pm$ 0.049 & \textbf{0.242} $\pm$ 0.029 \\
 Significant genes (Holm--\v{S}id\'{a}k) & 332 (18.8\%) & 312 (17.7\%) & \textbf{361 (20.5\%)} \\
 Genes with pooled $r > 0.20$ & 940 & 888 & \textbf{995} \\
 Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
@@ -753,7 +754,7 @@ Genes with $r > 0.20$ & $\geq$ 15,391 (all significant genes clear 0.20) & 995 /
 Metric & Value \\
 \midrule
 Pooled mean / median per-gene $r$ & 0.132 / 0.120 \\
-Fold-mean $r$ & 0.140 \\
+Fold-mean $r$ (mean $\pm$ SD over 5 folds) & 0.140 $\pm$ 0.022 \\
 Significant genes (Holm--\v{S}id\'{a}k, 2.2M permutations) & 421 (4.0\%) \\
 Genes with pooled $r > 0.20$ & 2,973 (28\%) \\
 \bottomrule
