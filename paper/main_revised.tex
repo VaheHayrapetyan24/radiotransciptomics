@@ -488,6 +488,7 @@ with $\epsilon = 10^{-8}$ to avoid division by zero. For the transformer, the al
 \section{Training}
 
 \subsection{Pretraining the image encoder}\label{sec:pretrain-cnn}
+% encoder: pretrained_models/pretrained_encoder_rot_idri_64_4_layer_v3.pt | metrics: ..._v3_history.csv | log: outputs/logs/rotation_pretrain_v3.log
 
 The image encoder was pretrained on the 1,296 CT and mask patches of Section~\ref{pretraining-datasets}, with no RNA expression data (Figure~\ref{fig:pretraining}a). We used the 3D rotation pretext task of Taleb et al.~\cite{3d-self-supervised-methods}, which is based on Gidaris et al.~\cite{Gidaris2018rotation}. Each CT volume is accompanied by it's tumor-mask, giving us two channels of volumes, $x \in \mathbb{R}^{2 \times 64^3}$. The same rotations are applied on both volumes. There are 10 orientations by which the volumes are rotated, the orientation is chosen uniformly at random. The orientations are the identity, rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Figure~\ref{fig:resnet_architecture}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout) then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
 
@@ -513,6 +514,7 @@ We held out a random 10\% of the patches (130) as a validation set, then he enco
 % Rotation prediction mostly rewards orientation and shape cues, and the $64^3$ resizing removes the absolute tumor size. These limitations motivated the use of FMCIB features in the low-rank model (Section~\ref{fmcib-features}).
 
 \subsection{Pretraining the gene decoder on TCGA}\label{sec:pretrain-decoder}
+% decoder: pretrained_models/gene_decoder_tcga_lung.pt | train/hold-out metrics: outputs/pretraining_metrics/gene_decoder.json
 
 TCGA includes RNA-seq for 1,017 lung tumors without CT data. We pretrained the gene side of the transformer on TCGA data as a masked-expression autoencoder \cite{He2022mae}. This approach is also used by single-cell foundation models \cite{Theodoris2023geneformer, Cui2024scgpt}.
 
@@ -537,6 +539,69 @@ and a gene is significant if $\tilde{p} < 0.05$. Unlike HE2RNA, which compares a
 \paragraph{Model comparison.} To compare two models, we take the difference in their mean per-gene pooled correlation and estimate its uncertainty with a paired patient bootstrap. For each fold we draw the same amount of of patients with replacement from that fold, so some patients appear more than once, and some don't appear at all. Then, we recalculate the performance of the resampled population on both models, and take the difference. We do this resampling 2000 times in total. The 2.5th and 97.5th percentiles of these differences give a 95\% confidence interval. We consider a model better if the interval excludes zero.
 
 \section{Results}\label{results}
+
+% ============================================================================
+% RUN PROVENANCE: which output folder produced which reported number.
+% All paths are relative to the repository root. Each run folder holds its
+% config copy (*.yaml), cv_metrics.txt and pooled/ predictions.
+%
+% PRETRAINED MODELS
+%   CT encoder (Sec 5.1, rotation, validation early stopping):
+%     pretrained_models/pretrained_encoder_rot_idri_64_4_layer_v3.pt
+%     per-epoch metrics: pretrained_models/pretrained_encoder_rot_idri_64_4_layer_v3_history.csv
+%     log: outputs/logs/rotation_pretrain_v3.log
+%     cmd: uv run python -m scripts.ssl_pretraining.rotation --holdout-frac 0.1
+%            --monitor val --patience 15 --save-path <above .pt>
+%   Gene decoder (Sec 5.2, TCGA masked expression):
+%     pretrained_models/gene_decoder_tcga_lung.pt
+%     train / hold-out metrics: outputs/pretraining_metrics/gene_decoder.json
+%       (uv run python -m scripts.eval_gene_decoder)
+%
+% MAIN RESULTS (Tables main_results, paired_differences, r_needed; abstract; conclusion)
+%   1 Clinical baseline : outputs/baseline_clinical_1794489420/tcga_pca
+%   2 Transformer       : outputs/run_1796278656   (config sweep_configs/encoder_v3/transformer_decoder.yaml, v3 encoder)
+%     shuffled-CT twin  : outputs/run_1796279532   (sweep_configs/encoder_v3/transformer_decoder_shuffled.yaml; not in a table)
+%   3 Low-rank FMCIB    : outputs/run_1794508104
+%   comparison report   : outputs/comparison_encoder_v3/report.txt
+%     (uv run python -m scripts.compare_models --run baseline=... --run transformer_v3=... ...)
+%
+% TRANSFORMER, LINEAR TOKEN PROJECTION (Sec 6.2 text, tokenizer paragraph "+0.024")
+%   outputs/run_1794645052   (OLD encoder pretrained_encoder_rot_idri_64_4_layer.pt)
+%   compared against the old MLP-projection run outputs/run_1794479360 in
+%   outputs/comparison_final/projection/report.txt
+%
+% ALL GENES / HE2RNA (Tables all_genes, he2rna: 10,595-gene numbers)
+%   outputs/run_1794571681   report: outputs/comparison_final/allgenes/report.txt
+%   (1,765-gene numbers in Table he2rna come from run 3 above)
+%
+% OCCLUSION / ATTRIBUTION (conclusion: "Occluding token groups ...")
+%   outputs/run_1794508104/attribution/   (uv run python -m scripts.lowrank_attribution outputs/run_1794508104)
+%
+% APPENDIX ABLATIONS: all tables and Figure abl_ladder are generated by
+%   uv run python -m scripts.ablation_tables  -> outputs/comparison_ablation/
+%   Table abl_k (baseline k sweep, clinical inputs):
+%     k=5  baseline_clinical_1796221036   k=10 baseline_clinical_1796221056
+%     k=15 baseline_clinical_1796221074   k=20 baseline_clinical_1796221093
+%     k=30 baseline_clinical_1796221117   k=40 baseline_clinical_1796221137
+%     k=50 baseline_clinical_1796221156   (models tcga_pca and gse_pca in each folder)
+%   Table abl_inputs (ridge / tcga_pca / gse_pca per folder):
+%     Clinical                       baseline_clinical_1794489420
+%     Semantic + radiomic            baseline_imaging_1796221175
+%     Clinical + semantic + radiomic baseline_tokenizer_1794489448
+%     All features                   baseline_all_1794489066
+%   Table abl_ladder + Figure abl_ladder (real run / shuffled-CT run):
+%     s0  run_1794491036 / run_1794491948   (OLD encoder)
+%     s1a run_1794503218 / run_1794504146   (OLD encoder)
+%     s1b run_1794505058 / run_1794505948   (OLD encoder)
+%     s2  run_1794506843 / run_1794507142   (OLD encoder)
+%     s3  run_1794507446 / run_1794507771   (OLD encoder)
+%     s4  run_1794508104 / run_1794508270   (FMCIB, no CNN encoder)
+%   Table abl_mixer (real run / shuffled-CT run):
+%     Attention    run_1796221190 / run_1796221369
+%     Mean pooling run_1796221522 / run_1796221672
+%     MLP          run_1796221811 / run_1796221944
+%   (mapping log for k sweep, inputs and mixer: sweep_configs/ablation/run_all.log)
+% ============================================================================
 
 We compare the three main models on the same patients, folds and genes of the main dataset. We also compare them against HE2RNA \cite{he2rna}, which predicts RNA-seq from H\&E whole-slide images. Method details for each model are given in Section~\ref{sec:models}.
 
@@ -597,6 +662,7 @@ The resulting metrics of each model on the shared 1,765 genes is presented in Ta
 \centering
 \caption{Main results (1,765 genes, $n = 117$). Best value per row in bold.}
 \label{tab:main_results}
+% runs: baseline outputs/baseline_clinical_1794489420/tcga_pca | transformer outputs/run_1796278656 | low-rank FMCIB outputs/run_1794508104 | report outputs/comparison_encoder_v3 (see RUN PROVENANCE at the start of Results)
 \small
 \begin{tabularx}{\textwidth}{@{}Xccc@{}}
 \toprule
@@ -620,6 +686,7 @@ Parameters & 20 ridge maps & 6.9M (decoder frozen) & 48k \\
 \centering
 \caption{Paired differences in mean per-gene $r$ (paired patient bootstrap within folds).}
 \label{tab:paired_differences}
+% source: outputs/comparison_encoder_v3/report.txt (paired bootstrap section)
 \small
 \begin{tabular}{@{}lccc@{}}
 \toprule
@@ -644,6 +711,7 @@ Table~\ref{tab:he2rna} compares our best model side with HE2RNA \cite{he2rna} on
 \centering
 \caption{Comparison with HE2RNA \cite{he2rna}.}
 \label{tab:he2rna}
+% ours: 1,765 genes outputs/run_1794508104 | 10,595 genes outputs/run_1794571681
 \small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -668,6 +736,7 @@ Genes with $r > 0.20$ & $\geq$ 15,391 (all significant genes clear 0.20) & 995 /
 \centering
 \caption{Low-rank FMCIB model on all genes (10,595 genes, $n = 117$).}
 \label{tab:all_genes}
+% run: outputs/run_1794571681 | report outputs/comparison_final/allgenes/report.txt
 \small
 \begin{tabular}{@{}lc@{}}
 \toprule
@@ -726,6 +795,7 @@ All results are on the 1,765 shared genes, $n = 117$, pooled out-of-fold, with t
 \centering
 \caption{Clinical low-rank baseline: number of gene axes $k$. Axes estimated on TCGA (the baseline) or on the fold's GSE training patients.}
 \label{tab:abl_k}
+% runs (k=5,10,15,20,30,40,50): baseline_clinical_1796221036, baseline_clinical_1796221056, baseline_clinical_1796221074, baseline_clinical_1796221093, baseline_clinical_1796221117, baseline_clinical_1796221137, baseline_clinical_1796221156; table from scripts.ablation_tables
 \small
 \begin{tabular}{@{}rccccc@{}}
 \toprule
@@ -748,6 +818,7 @@ $k$ & Mean $r$ & $\Delta$ vs $k{=}20$ & Sig. & Mean $r$ & Sig. \\
 \centering
 \caption{Linear baselines by input features ($k = 20$). Mean per-gene $r$, with significant genes in brackets. Semantic + radiomic are the CT feature groups of the tokenizer (no FMCIB). Clinical + semantic + radiomic are all tokenizer groups. All features are every tabular column, including ones outside the groups.}
 \label{tab:abl_inputs}
+% runs: baseline_clinical_1794489420, baseline_imaging_1796221175, baseline_tokenizer_1794489448, baseline_all_1794489066; table from scripts.ablation_tables
 \small
 \begin{tabular}{@{}lccc@{}}
 \toprule
@@ -765,6 +836,7 @@ All features & 0.053 (76) & 0.132 (157) & 0.091 (58) \\
 \centering
 \caption{Design ablation of the residual model. Each step changes the previous one (s2 starts from s1a). The gain is the change in mean per-gene $r$ over the clinical offset alone ($r = 0.217$), with a 95\% paired patient bootstrap CI. Shuffled CT is the same configuration with the imaging inputs permuted between patients. $^\dagger$s3 also uses $d_\text{ff}$ 128, a linear token projection, weight decay $10^{-2}$ and batch size 32.}
 \label{tab:abl_ladder}
+% runs (real/shuffled): s0 run_1794491036/run_1794491948, s1a run_1794503218/run_1794504146, s1b run_1794505058/run_1794505948, s2 run_1794506843/run_1794507142, s3 run_1794507446/run_1794507771 (s0-s3 OLD encoder), s4 run_1794508104/run_1794508270
 \small
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}Xcccc@{}}
 \toprule
@@ -785,12 +857,14 @@ s3  & Smaller model, $d_\text{model}$ 256 $\rightarrow$ 64$^\dagger$ & 0.228 & 3
 \includegraphics[width=0.8\textwidth]{figures/ablation_gain.pdf}
 \caption{Gain over the clinical baseline for each ablation step in Table~\ref{tab:abl_ladder}, with real and shuffled CT inputs (95\% CI).}
 \label{fig:abl_ladder}
+% figure: outputs/comparison_ablation/ablation_gain.pdf (scripts.ablation_tables), same runs as tab:abl_ladder
 \end{figure}
 
 \begin{table}[H]
 \centering
 \caption{Token mixer of the low-rank FMCIB model (s4), with everything else unchanged. The MLP takes the concatenated feature columns, with a hidden width of 206 to match the size of the attention layer.}
 \label{tab:abl_mixer}
+% runs (real/shuffled): attention run_1796221190/run_1796221369, mean pooling run_1796221522/run_1796221672, MLP run_1796221811/run_1796221944
 \small
 \begin{tabular}{@{}lccccc@{}}
 \toprule
@@ -835,6 +909,7 @@ Alignment loss weight & 1.0 & -- \\
 \centering
 \caption{Correlation needed for significance (one-sided $t$ approximation, first Holm--\v{S}id\'{a}k step, $\alpha = 0.05$). HE2RNA reports 0.20 for the last row.}
 \label{tab:r_needed}
+% source: outputs/comparison_encoder_v3/thresholds.csv
 \small
 \begin{tabular}{@{}lc@{}}
 \toprule
