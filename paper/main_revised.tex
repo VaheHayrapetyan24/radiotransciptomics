@@ -349,20 +349,14 @@ and a gene is significant if $\tilde{p}_g < \alpha = 0.05$. We report the number
 $$r > r^{*} = \frac{t^{*}}{\sqrt{\nu + t^{*2}}},$$
 where $t^{*}$ is the upper $p^{*}$ quantile of the $t$ distribution with $\nu$ degrees of freedom. We use $\nu = n - 2$ for HE2RNA, as usual for a correlation (one degree of freedom for the mean and one for the slope). In our pooled setting the overall mean is replaced by the 5 fold means, so we use $\nu = n - 6$. This is only an approximation, since our test is a permutation test and not a $t$-test, and the later Holm--\v{S}id\'{a}k steps are less strict.
 
-\paragraph{Comparing two models.} Two models $A$ and $B$ are always compared on the same patients, folds and genes. We report:
+\paragraph{Comparing two models.} We always compare two models $A$ and $B$ on the same patients, folds and genes. We report
 \begin{itemize}
     \item \textbf{Difference in mean per-gene $r$}, $\Delta\bar{r} = \bar{r}_A - \bar{r}_B$, with a 95\% confidence interval from a paired patient bootstrap (Section~\ref{sec:evaluation}). We call model $A$ better than model $B$ if the interval does not contain zero.
     \item \textbf{Genes improved}: the share of genes with $r_{g,A} > r_{g,B}$. It shows whether a difference in $\bar{r}$ comes from most of the genes or from a few.
     \item \textbf{Correlation between the per-gene $r$} of the two models, and the median per-gene difference $r_{g,A} - r_{g,B}$ (Figure~\ref{fig:gene_scatter}). A high correlation means that the two models find the same genes easy and the same genes hard to predict.
 \end{itemize}
 
-\paragraph{Gain over the clinical offset.} The residual models (Section~\ref{sec:lowrank-fmcib}) add a correction learned from imaging to the prediction of the clinical baseline. We measure what the correction adds by the \emph{gain}, the difference in mean per-gene $r$ between the full prediction and the clinical prediction alone,
-$$\text{gain} = \bar{r}\left(\hat{y}_{\text{clin}} + \Delta\hat{y}_{\text{img}}\right) - \bar{r}\left(\hat{y}_{\text{clin}}\right),$$
-with a 95\% paired patient bootstrap confidence interval. As a control, each residual model is also trained with \emph{shuffled CT}: every patient is given all imaging inputs (CT patch, FMCIB features, semantic and radiomic features) of another, randomly chosen patient, in both the training and the test patients, while the clinical inputs and the expression stay with the right patient. This model has the same architecture and the same number of parameters, but its imaging inputs carry no information about the patient. If the gain with the real CT is clearly larger than the gain with the shuffled CT, the improvement comes from the imaging itself and not from the extra capacity of the model.
-
 \paragraph{Pretraining metrics.} The pretrained components are evaluated with the metrics of their own tasks. The image encoder (Section~\ref{sec:pretrain-cnn}) is evaluated by the accuracy, the share of patches for which the applied rotation is predicted correctly, and by the cross-entropy, the mean of $-\log$ of the probability the model assigns to the correct rotation. A random guess among the 10 rotations gives 10\% accuracy and a cross-entropy of $\ln 10 \approx 2.30$. The gene decoder (Section~\ref{sec:pretrain-decoder}) is evaluated with a fixed random mask. Its $R^2$ is a single value over all masked entries, $R^2 = 1 - \text{MSE}_{\text{masked}} / \operatorname{Var}(y_{\text{masked}})$, where the MSE and the variance are taken over all masked (tumor, gene) pairs. Its mean per-gene $r$ is the per-gene Pearson correlation as defined above, computed across the TCGA tumors on the full reconstructed expression and without fold centring, then averaged over the genes.
-
-\paragraph{Training losses.} The mean squared error and the per-gene and per-sample Pearson correlation losses used to train the neural models are defined in Section~\ref{sec:loss}. They are used only for training and are not reported as evaluation metrics.
 
 \subsection{Compute and library specifications}
 
