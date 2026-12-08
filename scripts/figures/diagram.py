@@ -8,6 +8,7 @@ Box kinds (also used by legend()):
   trained   dark outline, light grey fill    trained on GSE103584
   frozen_ct / frozen_rna                     pretrained then frozen, outline in the source hue + light tint
   pretrain  dark outline, light grey fill    trained during a pretraining task
+  fixed     dark outline, white fill         fitted beforehand, then fixed (e.g. the clinical baseline)
   loss      dashed grey outline              loss terms
 
 Text uses the deck font. Avoid characters Liberation Sans lacks (ℝ, ∈, ⊙, ⊤, superscript minus);
@@ -30,6 +31,7 @@ KINDS = {
     "pretrain": (COLOR["text"], COLOR["track"], 1.5, "-"),
     "frozen_ct": (COLOR["ct"], "#eaf2fc", 1.6, "-"),
     "frozen_rna": (COLOR["rna"], "#e6f3e8", 1.6, "-"),
+    "fixed": (COLOR["text"], "white", 1.5, "-"),
     "loss": ("#7a7a7a", "white", 1.2, (0, (3, 2))),
 }
 
@@ -39,6 +41,7 @@ LEGEND_LABELS = {
     "pretrain": "trained in this pretraining",
     "frozen_ct": "pretrained on CT, frozen",
     "frozen_rna": "pretrained on TCGA, frozen",
+    "fixed": "fitted beforehand, fixed",
     "loss": "loss",
 }
 

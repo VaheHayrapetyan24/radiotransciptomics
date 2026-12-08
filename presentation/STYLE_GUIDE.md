@@ -18,6 +18,8 @@ style evolves. The values in sections 1–5 are also the constants in
 | `models_transformer_encoder_pretrain_slide` | `scripts/figures/models_transformer_encoder_pretrain_slide.py` | Transformer pretraining 2: 3D rotation prediction, example patch (LIDC-IDRI-0146) in 4 rotations, encoder + ResBlock3D diagram as in thesis Fig. 4, accuracy |
 | `models_transformer_diagram_slide` | `scripts/figures/models_transformer_diagram_slide.py` | Full transformer diagram (from `paper/figures/transformer.tex`), box legend shared via `scripts/figures/diagram.py`, no results |
 | `models_transformer_details_slide` | `scripts/figures/models_transformer_details_slide.py` | Transformer components, settings table, tokenizer MLP diagram |
+| `models_lowrank_fmcib_slide` | `scripts/figures/models_lowrank_fmcib_slide.py` | FMCIB low rank 1: the FMCIB foundation model (facts + crop → FMCIB → PCA 16 flow) and our crop preprocessing, with R01-003's 50 mm crop in 3 planes |
+| `models_lowrank_fmcib_diagram_slide` | `scripts/figures/models_lowrank_fmcib_diagram_slide.py` | FMCIB low rank 2: low-rank residual model diagram (from `paper/figures/residual.tex`), laid out left to right, formula, 3 notes, no results |
 | `results_transformer_vs_baseline_slide` | `scripts/figures/results_transformer_vs_baseline_slide.py` | Transformer vs clinical baseline on the 2,000-HVG runs (1,765 shared genes, `outputs/comparison_encoder_v3`): per-gene r scatter, metrics table, paired bootstrap Δr. model colors from §4 |
 
 Re-render:
