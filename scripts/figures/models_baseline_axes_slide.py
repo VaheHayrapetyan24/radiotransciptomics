@@ -65,7 +65,7 @@ def main():
 
     fig = new_slide()
     top = slide_title(fig, "Models: Clinical Baseline", "Step 1: gene axes from TCGA, fixed before any training",
-                      show=not args.no_title)
+                      show=not args.no_title, underline=COLOR["m_baseline"])
     L0, L1, R0, R1 = MARGIN_X, 0.45, 0.5, 1 - MARGIN_X
     green = COLOR["rna"]
 

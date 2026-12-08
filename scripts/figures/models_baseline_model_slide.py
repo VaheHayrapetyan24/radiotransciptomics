@@ -44,7 +44,7 @@ def main():
     fig = new_slide()
     top = slide_title(fig, "Models: Clinical Baseline",
                       "Step 2: predict a patient's position on the 20 axes from clinical features",
-                      show=not args.no_title)
+                      show=not args.no_title, underline=COLOR["m_baseline"])
     L0, R1 = MARGIN_X, 1 - MARGIN_X
     section_heading(fig, L0, R1, top - 0.005, "Model", COLOR["clinical"])
 

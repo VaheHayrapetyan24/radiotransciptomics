@@ -48,7 +48,7 @@ def main():
 
     fig = new_slide()
     top = slide_title(fig, "Models: Transformer", "Components, settings and the tokenizer",
-                      show=not args.no_title)
+                      show=not args.no_title, underline=COLOR["m_transformer"])
     L0, L1, R0, R1 = MARGIN_X, 0.66, 0.71, 1 - MARGIN_X
     dark = COLOR["text"]
 

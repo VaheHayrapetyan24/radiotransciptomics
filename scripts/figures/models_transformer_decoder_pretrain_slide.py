@@ -25,7 +25,7 @@ def main():
     fig = new_slide()
     top = slide_title(fig, "Models: Transformer",
                       "Pretraining 1: the gene decoder learns expression structure from TCGA (no CT)",
-                      show=not args.no_title)
+                      show=not args.no_title, underline=COLOR["m_transformer"])
     L0, L1, R0, R1 = MARGIN_X, 0.47, 0.53, 1 - MARGIN_X
     green = COLOR["rna"]
 

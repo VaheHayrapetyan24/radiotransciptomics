@@ -54,6 +54,12 @@ COLOR = {
     "nos": "#c8c8c8",
     "heat_low": "#257de0",
     "heat_high": "#ec4647",
+    # one color per model (results slides)
+    "m_baseline": "#f47230",  # orange (= clinical): clinical low-rank baseline
+    "m_transformer": "#f2c80f",  # warm yellow: transformer
+    "m_lowrank": "#c474f9",  # lilac: low-rank residual model with FMCIB
+    "sig_both": "#191919",  # scatter: gene significant in both models
+    "sig_neither": "#d6d6d6",  # scatter: significant in neither
 }
 
 MARGIN_X = 0.03  # left/right content edge as a fraction of the width
@@ -78,13 +84,22 @@ def new_slide():
     return plt.figure(figsize=(SLIDE_W_IN, SLIDE_H_IN), dpi=DPI)
 
 
-def slide_title(fig, title, subtitle=None, show=True):
-    """Title + one-line subtitle in the top-left corner. Returns the y where content can start."""
+def slide_title(fig, title, subtitle=None, show=True, underline=None):
+    """Title + one-line subtitle in the top-left corner. Returns the y where content can start.
+
+    underline: a color; draws a 3-pt line in it under the title, as long as the title text
+    (Models slides: the model's color, e.g. COLOR["m_transformer"]).
+    """
     if not show:
         return 0.95
-    fig.text(MARGIN_X, 0.945, title, fontsize=SIZE["title"], weight="bold", va="center")
+    t = fig.text(MARGIN_X, 0.945, title, fontsize=SIZE["title"], weight="bold", va="center")
+    if underline:
+        bb = t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
+        fig.add_artist(plt.Line2D([bb.x0, bb.x1], [0.911] * 2, color=underline, lw=3, solid_capstyle="butt",
+                                  transform=fig.transFigure))
     if subtitle:
-        fig.text(MARGIN_X, 0.885, subtitle, fontsize=SIZE["subtitle"], color=COLOR["text2"], va="center")
+        fig.text(MARGIN_X, 0.878 if underline else 0.885, subtitle, fontsize=SIZE["subtitle"],
+                 color=COLOR["text2"], va="center")
     return 0.815
 
 

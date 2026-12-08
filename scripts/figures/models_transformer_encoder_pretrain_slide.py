@@ -43,7 +43,7 @@ def main():
     fig = new_slide()
     top = slide_title(fig, "Models: Transformer",
                       "Pretraining 2: the image encoder learns CT shape from 1,296 unlabeled tumors (no RNA)",
-                      show=not args.no_title)
+                      show=not args.no_title, underline=COLOR["m_transformer"])
     L0, L1, R0, R1 = MARGIN_X, 0.42, 0.48, 1 - MARGIN_X
     blue = COLOR["ct"]
 

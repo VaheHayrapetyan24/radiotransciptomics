@@ -417,7 +417,7 @@ We also fitted the same model with other inputs (semantic and radiomic features 
 
 The transformer model is based on the original encoder-decoder attention based architecture of Vaswani et al.~\cite{Vaswani2017AttentionIA}. The architecture is depicted in Figure~\ref{fig:transformer_architecture}, and specifications are in Table~\ref{tab:model_specs}.
 
-The CT image encoder part of it is pretrained by 3D rotation prediction on public CT collections (Section~\ref{sec:pretrain-cnn}). The gene decoder (Figure~\figpanel{fig:gene_decoder_architecture}{a}) is also pretrained as masked-expression autoencoder on TCGA (Section~\ref{sec:pretrain-decoder}).
+The CT image encoder part of it is pretrained by 3D rotation prediction on public CT collections (Section~\ref{sec:pretrain-cnn}). The gene decoder (Figure~\figpanel{fig:gene_decoder_architecture}{b}) is also pretrained as masked-expression autoencoder on TCGA (Section~\ref{sec:pretrain-decoder}).
 
 \begin{figure}[!htbp]
 \centering
@@ -434,14 +434,14 @@ The CT image encoder part of it is pretrained by 3D rotation prediction on publi
         \node[right=1mm of l4, font=\scriptsize] (t4) {loss};
     \end{tikzpicture}%
 }
-\caption{Transformer with pretrained image encoder and gene decoder. Feature groups are embedded by the tokenizer (Figure~\figpanel{fig:tokenizer_architecture}{b}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). The transformer encoder layer encodes the 14 tokens. Then, the latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder (Figure~\figpanel{fig:gene_decoder_architecture}{a}), and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's actual expression.}
+\caption{Transformer with pretrained image encoder and gene decoder. Feature groups are embedded by the tokenizer (Figure~\figpanel{fig:tokenizer_architecture}{a}) and the CT patch by the frozen image encoder (Figure~\ref{fig:resnet_architecture}). The transformer encoder layer encodes the 14 tokens. Then, the latent bridge reads them into the $K=8$ latent tokens expected by the TCGA-pretrained gene decoder (Figure~\figpanel{fig:gene_decoder_architecture}{b}), and every gene query cross-attends to these latents. During training, the alignment loss pulls the latents toward the frozen RNA encoder's encoding of the patient's actual expression.}
 \label{fig:transformer_architecture}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/tokenizer_decoder.tex}}
-\caption{(a) The gene decoder. One pre-LayerNorm transformer decoder layer: the $G$ gene queries first attend to each other (self-attention), then to the $K=8$ latents (cross-attention), and then pass through a feed-forward block, each sub-block with a residual connection. A final LayerNorm and an output head shared by all genes turn each gene's vector into one expression value. All parts are pretrained on TCGA. In the transformer, all are frozen except the gene queries, which stay trainable. $G=2{,}000$ in the transformer, and a random 1,000 per step during pretraining. (b) Radiomic Tokenizer. Every feature group has its own MLP projection to $d_{\text{model}} = 256$. A learned embedding of the group index is added as positional encoding. Here the \textbf{Associated Findings} group is shown as an example.}
+\caption{(a) Radiomic Tokenizer. Every feature group has its own MLP projection to $d_{\text{model}} = 256$. A learned embedding of the group index is added as positional encoding. Here the \textbf{Associated Findings} group is shown as an example. (b) The gene decoder. One pre-LayerNorm transformer decoder layer. The $G$ gene queries first attend to each other (self-attention), then to the $K=8$ latents (cross-attention), and then pass through a feed-forward block, each sub-block with a residual connection. A final LayerNorm and an output head shared by all genes turn each gene's vector into one expression value. All parts are pretrained on TCGA. In the transformer, all are frozen except the gene queries, which stay trainable. $G=2{,}000$ in the transformer, and a random 1,000 per step during pretraining.}
 \label{fig:tokenizer_architecture}
 \label{fig:gene_decoder_architecture}
 \end{figure}
@@ -453,7 +453,7 @@ The CT image encoder part of it is pretrained by 3D rotation prediction on publi
 \label{fig:resnet_architecture}
 \end{figure}
 
-\paragraph{Tokenizer.} Each feature group (Section~\ref{feature-selection-and-grouping}) is projected into a $d_{\text{model}} = 256$ dimensional token by its own Radiomic Tokenizer (Figure~\figpanel{fig:tokenizer_architecture}{b}), \todo{fact check} which is similar to the feature tokenisers for tabular data \cite{Gorishniy2021ft}. The MLP projection resulted in a better mean per-gene $r$ than a linear projection (+0.024), so we kept it. The tokenizer also adds a learned positional embedding to each token.
+\paragraph{Tokenizer.} Each feature group (Section~\ref{feature-selection-and-grouping}) is projected into a $d_{\text{model}} = 256$ dimensional token by its own Radiomic Tokenizer (Figure~\figpanel{fig:tokenizer_architecture}{a}), \todo{fact check} which is similar to the feature tokenisers for tabular data \cite{Gorishniy2021ft}. The MLP projection resulted in a better mean per-gene $r$ than a linear projection (+0.024), so we kept it. The tokenizer also adds a learned positional embedding to each token.
 
 \paragraph{Image token.} The $64^3$ CT patch and tumor mask pair are combined as two input channels and encoded by a 3D ResNet-style image encoder \cite{He2016resnet, 3dresnet} (Figure~\ref{fig:resnet_architecture}) into one $d_{\text{model}}$ vector, which is appended to the feature tokens. The encoder is pretrained by 3D rotation prediction (Section~\ref{sec:pretrain-cnn}) and kept frozen.
 
@@ -461,7 +461,7 @@ The CT image encoder part of it is pretrained by 3D rotation prediction on publi
 
 \paragraph{Latent bridge.} The pretrained gene decoder expects a memory of $K = 8$ latent tokens (Section~\ref{sec:pretrain-decoder}). The latent bridge, inspired by the Perceiver \cite{Jaegle2021perceiver}, cross-attends to the output of the encoder using $K$ learned queries and outputs this memory.
 
-\paragraph{Gene decoder.} Similar to DETR \cite{Carion2020detr}, each gene here has a learned query vector. The gene queries pass through one standard pre-LayerNorm transformer decoder layer (Figure~\figpanel{fig:gene_decoder_architecture}{a}). The queries first attend to each other through self-attention, then cross-attend to the latent memory, and then pass through a feed-forward block (width 512, GELU), with a residual connection around each of the three sub-blocks. After a final LayerNorm, an output head shared by all genes (Linear $256 \rightarrow 128$, GELU, dropout, Linear $128 \rightarrow 1$) translates each gene's output vector into its predicted expression. Both the gene decoder layer and the output head are pretrained on TCGA (Section~\ref{sec:pretrain-decoder}) and the weights are frozen. The gene queries are also pretrained on TCGA, but are not frozen and are left trainable.
+\paragraph{Gene decoder.} Similar to DETR \cite{Carion2020detr}, each gene here has a learned query vector. The gene queries pass through one standard pre-LayerNorm transformer decoder layer (Figure~\figpanel{fig:gene_decoder_architecture}{b}). The queries first attend to each other through self-attention, then cross-attend to the latent memory, and then pass through a feed-forward block (width 512, GELU), with a residual connection around each of the three sub-blocks. After a final LayerNorm, an output head shared by all genes (Linear $256 \rightarrow 128$, GELU, dropout, Linear $128 \rightarrow 1$) translates each gene's output vector into its predicted expression. Both the gene decoder layer and the output head are pretrained on TCGA (Section~\ref{sec:pretrain-decoder}) and the weights are frozen. The gene queries are also pretrained on TCGA, but are not frozen and are left trainable.
 
 \paragraph{Alignment loss.} The alignment loss drives the encoder layers to match the pretrained RNA encoder's outputs, from which the pretrained gene decoder layers will be able to predict the outputs. So the pretrained RNA encoder gives a target $z \in \mathbb{R}^{K \times d_{\text{model}}}$  for the bridge output $\hat{z}$. The loss is calculated by $\mathcal{L}_{\text{align}} = \lVert \hat{z} - z \rVert^2$. It is added to the expression loss with weight 1.
 

@@ -30,7 +30,7 @@ def main():
     fig = new_slide()
     slide_title(fig, "Models: Transformer",
                 "Full model: tabular and CT tokens → transformer encoder → pretrained gene decoder",
-                show=not args.no_title)
+                show=not args.no_title, underline=COLOR["m_transformer"])
 
     # columns (x0, x1)
     cA = (MARGIN_X, 0.165)

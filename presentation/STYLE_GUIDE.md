@@ -18,6 +18,7 @@ style evolves. The values in sections 1–5 are also the constants in
 | `models_transformer_encoder_pretrain_slide` | `scripts/figures/models_transformer_encoder_pretrain_slide.py` | Transformer pretraining 2: 3D rotation prediction, example patch (LIDC-IDRI-0146) in 4 rotations, encoder + ResBlock3D diagram as in thesis Fig. 4, accuracy |
 | `models_transformer_diagram_slide` | `scripts/figures/models_transformer_diagram_slide.py` | Full transformer diagram (from `paper/figures/transformer.tex`), box legend shared via `scripts/figures/diagram.py`, no results |
 | `models_transformer_details_slide` | `scripts/figures/models_transformer_details_slide.py` | Transformer components, settings table, tokenizer MLP diagram |
+| `results_transformer_vs_baseline_slide` | `scripts/figures/results_transformer_vs_baseline_slide.py` | Transformer vs clinical baseline on the 2,000-HVG runs (1,765 shared genes, `outputs/comparison_encoder_v3`): per-gene r scatter, metrics table, paired bootstrap Δr. model colors from §4 |
 
 Re-render:
 
@@ -110,6 +111,24 @@ The data-source hue is used for the section rule and for bar fills. Text never t
 
 Don't reuse these for anything else (no amber data series, no lime category). The RNA-seq
 green and the mask lime never share a panel; keep it that way.
+
+### Models (results slides)
+
+| Model | Color | Token |
+|---|---|---|
+| Clinical low-rank baseline | orange `#f47230` (the clinical hue) | `m_baseline` |
+| Transformer | warm yellow `#f2c80f` | `m_transformer` |
+| Low-rank residual model with FMCIB | lilac `#c474f9` | `m_lowrank` |
+
+A model keeps its color on every slide, whatever it is compared with. Every "Models: …" slide has a 3-pt line in the
+model's color under the title, exactly as long as the title text
+(`slide_title(..., underline=COLOR["m_transformer"])`); the subtitle moves down slightly to make room. The baseline takes the
+clinical orange because clinical features are its only input. Yellow vs orange: normal-vision
+ΔE 21, CVD ΔE 15 (dataviz validator). Yellow is close to the example-patient amber (ΔE 8),
+so the two never share a slide; results slides don't show the example patient. Yellow (1.6:1)
+and lilac (2.9:1) are low-contrast on white: always give them a legend or label, never use
+them for text or thin lines. Per-gene scatters also use `sig_both` `#191919` (significant
+in both) and `sig_neither` `#d6d6d6`.
 
 ## 5. Marks
 
