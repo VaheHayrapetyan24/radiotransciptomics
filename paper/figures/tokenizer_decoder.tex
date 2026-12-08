@@ -1,0 +1,87 @@
+% (a) Gene decoder layer with final norm and output head  |  (b) Radiomic Tokenizer, vertical
+\begin{tikzpicture}
+
+  % ---------------- (a) Gene decoder ----------------
+  \begin{scope}[node distance=5mm, every node/.append style={text width=52mm}]
+    \node[train] (q) {Gene queries\\ \scriptsize one learned vector per gene, TCGA-initialised};
+
+    \node[frozen, below=7mm of q] (n1) {LayerNorm};
+    \node[frozen, below=of n1] (sa) {Multi-head self-attention\\ \scriptsize 2 heads, between the gene queries};
+    \node[op, below=of sa, text width=] (a1) {$+$};
+
+    \node[frozen, below=of a1] (n2) {LayerNorm};
+    \node[frozen, below=of n2] (ca) {Multi-head cross-attention\\ \scriptsize 2 heads, queries from the genes};
+    \node[op, below=of ca, text width=] (a2) {$+$};
+
+    \node[frozen, below=of a2] (n3) {LayerNorm};
+    \node[frozen, below=of n3] (ff) {Feed-forward\\ \scriptsize Linear 256$\rightarrow$512 $\rightarrow$ GELU $\rightarrow$ Dropout $\rightarrow$ Linear 512$\rightarrow$256};
+    \node[op, below=of ff, text width=] (a3) {$+$};
+
+    \node[frozen, below=7mm of a3] (nf) {Final LayerNorm};
+    \node[frozen, below=of nf] (head) {Output head, shared by all genes\\ \scriptsize Linear 256$\rightarrow$128 $\rightarrow$ GELU $\rightarrow$ Dropout $\rightarrow$ Linear 128$\rightarrow$1};
+    \node[data, below=of head] (y) {Predicted expression $\hat y_g$, one value per gene};
+
+    \node[data, right=20mm of ca, text width=28mm] (lat) {Latents $\hat z\in\mathbb{R}^{8\times256}$\\ \scriptsize from the latent bridge};
+
+    % main path
+    \draw[arr] (q) -- node[right, dim, text width=24mm] {$G\times256$} (n1);
+    \draw[arr] (n1) -- (sa);
+    \draw[arr] (sa) -- (a1);
+    \draw[arr] (a1) -- (n2);
+    \draw[arr] (n2) -- (ca);
+    \draw[arr] (ca) -- (a2);
+    \draw[arr] (a2) -- (n3);
+    \draw[arr] (n3) -- (ff);
+    \draw[arr] (ff) -- (a3);
+    \draw[arr] (a3) -- node[right, dim, text width=24mm] {$G\times256$} (nf);
+    \draw[arr] (nf) -- (head);
+    \draw[arr] (head) -- node[right, dim, text width=24mm] {$G\times1$} (y);
+    \draw[arr] (lat) -- node[above, dim, text width=18mm, align=center] {keys, values} (ca);
+
+    % residual connections (left)
+    \coordinate (r0) at ($(q.south)!0.5!(n1.north)$);
+    \coordinate (r1) at ($(a1.south)!0.5!(n2.north)$);
+    \coordinate (r2) at ($(a2.south)!0.5!(n3.north)$);
+    \draw[arr] (r0) -- ++(-33mm,0) |- (a1.west);
+    \draw[arr] (r1) -- ++(-33mm,0) |- (a2.west);
+    \draw[arr] (r2) -- ++(-33mm,0) |- (a3.west);
+    \coordinate (fl) at ($(r0)+(-35mm,0)$);
+
+    % decoder layer frame
+    \begin{scope}[on background layer]
+      \node[group, fit=(n1)(a3)(fl)(lat)] (layer) {};
+    \end{scope}
+    \node[grouplabel, anchor=north east, text width=, align=right] at ([xshift=-2mm, yshift=-2mm]layer.north east) {Gene decoder layer ($\times1$)};
+    \node[grouplabel, align=center, text width=60mm, above=3mm of q] (ta) {(a) Gene decoder};
+  \end{scope}
+
+  % ---------------- (b) Radiomic Tokenizer ----------------
+  \begin{scope}[xshift=105mm, node distance=5mm, every node/.append style={text width=34mm}]
+    \node[data, anchor=north] (x) at (0, 0 |- q.north) {Group features $x_g\in\mathbb{R}^{d_g}$\\ \scriptsize e.g. Associated Findings, $d_g=13$};
+    \node[train, below=7mm of x] (l1) {Linear\\ \scriptsize $d_g\rightarrow256$};
+    \node[train, below=of l1] (g) {GELU};
+    \node[train, below=of g] (d1) {Dropout};
+    \node[train, below=of d1] (l2) {Linear\\ \scriptsize $256\rightarrow256$};
+    \node[train, below=of l2] (ln) {LayerNorm};
+    \node[op, below=9mm of ln, text width=] (plus) {$+$};
+    \node[train, right=6mm of plus, text width=22mm] (pos) {Learned position\\ \scriptsize embedding of $g$};
+    \node[train, below=of plus] (d2) {Dropout};
+    \node[data, below=of d2] (t) {Token $t_g\in\mathbb{R}^{256}$};
+
+    \draw[arr] (x) -- (l1);
+    \draw[arr] (l1) -- (g);
+    \draw[arr] (g) -- (d1);
+    \draw[arr] (d1) -- (l2);
+    \draw[arr] (l2) -- (ln);
+    \draw[arr] (ln) -- (plus);
+    \draw[arr] (pos) -- (plus);
+    \draw[arr] (plus) -- (d2);
+    \draw[arr] (d2) -- (t);
+    \coordinate (mlpr) at ($(l1.north east)+(28mm,0)$);
+    \begin{scope}[on background layer]
+      \node[group, fit=(l1)(ln)(mlpr)] (mlp) {};
+    \end{scope}
+    \node[grouplabel, anchor=north east, text width=, align=right] at ([xshift=-2mm, yshift=-2mm]mlp.north east) {MLP projection\\ one per group};
+    \node[grouplabel, align=center] at (x |- ta) {(b) Radiomic Tokenizer};
+  \end{scope}
+\end{tikzpicture}
