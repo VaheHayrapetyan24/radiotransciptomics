@@ -21,6 +21,9 @@ style evolves. The values in sections 1–5 are also the constants in
 | `models_lowrank_fmcib_slide` | `scripts/figures/models_lowrank_fmcib_slide.py` | FMCIB low rank 1: the FMCIB foundation model (facts + crop → FMCIB → PCA 16 flow) and our crop preprocessing, with R01-003's 50 mm crop in 3 planes |
 | `models_lowrank_fmcib_diagram_slide` | `scripts/figures/models_lowrank_fmcib_diagram_slide.py` | FMCIB low rank 2: low-rank residual model diagram (from `paper/figures/residual.tex`), laid out left to right, formula, 3 notes, no results |
 | `results_transformer_vs_baseline_slide` | `scripts/figures/results_transformer_vs_baseline_slide.py` | Transformer vs clinical baseline on the 2,000-HVG runs (1,765 shared genes, `outputs/comparison_encoder_v3`): per-gene r scatter, metrics table, paired bootstrap Δr. model colors from §4 |
+| `results_three_models_slide` | `scripts/figures/results_three_models_slide.py` | All three models on the same runs: 3 pairwise per-gene r scatters, metrics side by side (best in bold), the 3 paired bootstrap Δr. FMCIB shuffled control from `outputs/comparison_ctfm` |
+| `results_shared_genes_slide` | `scripts/figures/results_shared_genes_slide.py` | Genes significant in all three models (229 of 1,765): heatmap of per-gene r for the top 25 (models × genes, sequential green, 0.5–0.75), metrics on the shared genes, overlap counts |
+| `results_he2rna_slide` | `scripts/figures/results_he2rna_slide.py` | Best model (FMCIB low rank) vs HE2RNA on TCGA lung, as in the thesis comparison: side-by-side table (1,765 HVGs + 10,595 all genes), the four reasons every difference favors HE2RNA, r needed for significance (recomputed), takeaway at the shared r > 0.20 cutoff. HE2RNA magenta `#c2417a` + model lilac |
 
 Re-render:
 

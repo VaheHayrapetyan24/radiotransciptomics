@@ -6,6 +6,7 @@ Figures are drawn at the real slide size of presentation.odp (28 x 15.75 cm), so
 size in points here is the size the audience sees when the SVG is placed full-slide.
 """
 
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import matplotlib
@@ -116,3 +117,23 @@ def save(fig, out):
     fig.savefig(out.with_suffix(".png"))
     fig.savefig(out.with_suffix(".svg"))
     print(f"wrote {out.with_suffix('.png')} and .svg")
+
+
+# ---------- numbers ----------
+MINUS = "−"  # typographic minus for signed values
+
+
+def rnd(v, nd=3):
+    """Round half up from the value as written in the CSV, so 0.2345 -> 0.235 as in the thesis tables
+    (Python's float formatting gives 0.234)."""
+    return float(Decimal(repr(float(v))).quantize(Decimal(10) ** -nd, rounding=ROUND_HALF_UP))
+
+
+def pct(v, nd=1):
+    """Fraction -> percent text, rounded half up: 0.2045 -> "20.5%"."""
+    return f"{rnd(100 * float(v), nd):.{nd}f}%"
+
+
+def signed(v, nd=3):
+    """Signed value with a typographic minus, rounded half up: -0.0102 -> "−0.010"."""
+    return f"{rnd(v, nd):+.{nd}f}".replace("-", MINUS)

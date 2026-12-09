@@ -21,15 +21,11 @@ import pandas as pd
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 
-from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, save, section_heading, slide_title
+from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, pct, rnd, save, section_heading, \
+    signed, slide_title
 
 CMP = Path("outputs/comparison_encoder_v3")
 BASE, TRANS, SHUF = "baseline", "transformer_v3", "transformer_v3_shuffled"
-MINUS = "−"
-
-
-def signed(v, nd=3):
-    return f"{v:+.{nd}f}".replace("-", MINUS)
 
 
 def main():
@@ -109,13 +105,13 @@ def main():
         fig.add_artist(Line2D(
             [c - 0.045, c + 0.045], [y - 0.038] * 2, color=colour, lw=2.5, transform=fig.transFigure))
     rows = [
-        ("Mean per-gene r", f"{b.pooled_mean_r:.3f}", f"{t.pooled_mean_r:.3f}"),
-        ("Median per-gene r", f"{b.pooled_median_r:.3f}", f"{t.pooled_median_r:.3f}"),
-        ("Mean per-gene Spearman", f"{b.pooled_mean_spearman:.3f}", f"{t.pooled_mean_spearman:.3f}"),
-        ("Mean per-gene R²", f"{b.pooled_mean_r2:.3f}", f"{t.pooled_mean_r2:.3f}"),
-        ("Significant genes", f"{int(b.n_significant)} ({b.frac_significant:.1%})",
-         f"{int(t.n_significant)} ({t.frac_significant:.1%})"),
-        ("Genes with r > 0.5", f"{b.frac_r_gt_05:.1%}", f"{t.frac_r_gt_05:.1%}"),
+        ("Mean per-gene r", f"{rnd(b.pooled_mean_r):.3f}", f"{rnd(t.pooled_mean_r):.3f}"),
+        ("Median per-gene r", f"{rnd(b.pooled_median_r):.3f}", f"{rnd(t.pooled_median_r):.3f}"),
+        ("Mean per-gene Spearman", f"{rnd(b.pooled_mean_spearman):.3f}", f"{rnd(t.pooled_mean_spearman):.3f}"),
+        ("Mean per-gene R²", f"{rnd(b.pooled_mean_r2):.3f}", f"{rnd(t.pooled_mean_r2):.3f}"),
+        ("Significant genes", f"{int(b.n_significant)} ({pct(b.frac_significant)})",
+         f"{int(t.n_significant)} ({pct(t.frac_significant)})"),
+        ("Genes with r > 0.5", f"{pct(b.frac_r_gt_05)}", f"{pct(t.frac_r_gt_05)}"),
         ("Inputs", "clinical", "CT + clinical"),
         ("Parameters", "20 ridge maps", "6.9M"),
     ]

@@ -23,12 +23,15 @@ CROP_DIR = "data/fmcib_crops"
 WINDOW_W, WINDOW_L = 1500, -700  # lung window, as in the style guide
 
 
-def bullets(fig, x, y, items, head_w, line=0.04):
-    """Bold lead-in + body text rows. Returns the y under the last row."""
+def bullets(fig, x, y, items, head_w, row=0.062, line=0.029):
+    """Bold lead-in + body text rows, every line placed on its own baseline so the lead-in sits on the
+    same baseline as the first body line. y is the first baseline. Returns the baseline after the last row."""
     for head, body in items:
-        fig.text(x, y, head, fontsize=SIZE["body"], weight="bold", va="top")
-        fig.text(x + head_w, y, body, fontsize=SIZE["body"], va="top", linespacing=1.35)
-        y -= line * (body.count("\n") + 1) + 0.012
+        fig.text(x, y, head, fontsize=SIZE["body"], weight="bold", va="baseline")
+        lines = body.split("\n")
+        for i, text in enumerate(lines):
+            fig.text(x + head_w, y - i * line, text, fontsize=SIZE["body"], va="baseline")
+        y -= (len(lines) - 1) * line + row
     return y
 
 
@@ -54,9 +57,9 @@ def main():
 
     # ---------- left: the foundation model ----------
     section_heading(fig, L0, L1, top - 0.005, "FMCIB: a CT foundation model", blue)
-    y = bullets(fig, L0, top - 0.06, [
+    y = bullets(fig, L0, top - 0.08, [
         ("Source", "Pai et al., Nature Machine Intelligence 2024"),
-        ("Network", "3D ResNet-50 (widened ×2)"),
+        ("Network", "3D ResNet-50, twice the usual channel width"),
         ("Pretraining", "self-supervised, contrastive; 11,467 CT lesions\nfrom DeepLesion, no labels"),
         ("Input", "50 × 50 × 50 mm crop at 1 mm, centered on the lesion"),
         ("Output", "one 4,096-number vector per lesion"),
@@ -64,7 +67,7 @@ def main():
     ], head_w=0.105)
 
     # small flow: what we do with it
-    fy = y - 0.035
+    fy = y + 0.01
     fig.text(L0, fy, "HOW WE USE IT", fontsize=SIZE["group"], weight="bold", color=COLOR["text2"], va="top")
     bh, by = 0.1, fy - 0.03 - 0.1
     xs = [(L0, 0.1), (0.155, 0.1), (0.28, 0.065), (0.37, L1 - 0.37)]
@@ -103,7 +106,7 @@ def main():
                             "+ = seed point.",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="top")
 
-    bullets(fig, R0, py - 0.085, [
+    bullets(fig, R0, py - 0.1, [
         ("Seed", "centroid of the tumor mask (all 117 patients have one)"),
         ("Crop", "50 mm cube around the seed, resampled to 1 mm voxels;\noutside the scan filled with air"),
         ("Intensity", "(HU + 1024) / 3072, as in FMCIB's own preprocessing"),

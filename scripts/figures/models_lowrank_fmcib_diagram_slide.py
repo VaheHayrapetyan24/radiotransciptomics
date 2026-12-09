@@ -10,6 +10,8 @@ Writes outputs/models_lowrank_fmcib_diagram_slide.png and .svg.
 
 import argparse
 
+import matplotlib.pyplot as plt
+
 from matplotlib.patches import Ellipse, FancyBboxPatch
 
 from scripts.figures.diagram import ASPECT, arrow, box, legend
@@ -23,10 +25,24 @@ def b(fig, x0, x1, y0, y1, title, detail=None, kind="data"):
 
 
 def op(fig, x, y, sym, r=0.016):
-    """Round operator node (⊙, ×, +). Returns (rx, ry)."""
+    """Round operator node: "dot" (⊙, element-wise product), "times" or "plus". Returns (rx, ry).
+
+    The symbol is drawn as lines, not as a glyph, so it sits exactly in the centre of the circle
+    (font glyphs are placed by their bounding box and end up off-centre)."""
     ry = r * ASPECT
+    kw = dict(transform=fig.transFigure, color=COLOR["text"], lw=1.4, solid_capstyle="round")
     fig.add_artist(Ellipse((x, y), 2 * r, 2 * ry, transform=fig.transFigure, fc="white", ec=COLOR["text2"], lw=1.2))
-    fig.text(x, y, sym, fontsize=13, ha="center", va="center")
+    if sym == "dot":
+        d = 0.18 * r
+        fig.add_artist(Ellipse((x, y), 2 * d, 2 * d * ASPECT, transform=fig.transFigure, fc=COLOR["text"], ec="none"))
+    else:
+        a = 0.45 * r if sym == "plus" else 0.33 * r  # half arm length in x
+        if sym == "plus":
+            segs = [((x - a, x + a), (y, y)), ((x, x), (y - a * ASPECT, y + a * ASPECT))]
+        else:
+            segs = [((x - a, x + a), (y - a * ASPECT, y + a * ASPECT)), ((x - a, x + a), (y + a * ASPECT, y - a * ASPECT))]
+        for xs, ys in segs:
+            fig.add_artist(plt.Line2D(xs, ys, **kw))
     return r, ry
 
 
@@ -85,20 +101,20 @@ def main():
     arrow(fig, (F[1], ncy), (G[0], ncy))
 
     # ---------- σ ⊙ f, × Wᵀ, + offset ----------
-    rx, ry = op(fig, ox, ncy, r"$\odot$")
+    rx, ry = op(fig, ox, ncy, "dot")
     b(fig, 0.905, 0.97, 0.695, 0.8, r"$\sigma$", "SD of the\nresidual")
     arrow(fig, (ox, 0.695), (ox, ncy + ry))
     arrow(fig, (G[1], ncy), (ox - rx, ncy))
 
     my = 0.42
-    op(fig, ox, my, "×")
+    op(fig, ox, my, "times")
     wy = (my - 0.045, my + 0.045)
     b(fig, F[0], G[1], *wy, r"TCGA axes $W^{\top}$", "same 20 axes as the baseline", "frozen_rna")
     arrow(fig, (ox, ncy - ry), (ox, my + ry))
     arrow(fig, (G[1], my), (ox - rx, my))
 
     py = 0.29
-    op(fig, ox, py, "+")
+    op(fig, ox, py, "plus")
     arrow(fig, (ox, my - ry), (ox, py + ry))
 
     # ---------- clinical branch ----------
@@ -106,7 +122,12 @@ def main():
     b(fig, *A, cy0, cy1, "Clinical x", "14 features", "clinical")
     b(fig, B[0], C[1], cy0, cy1, "Clinical baseline", "ridge onto the 20 TCGA axes;\ncross-fitted for training patients",
       "fixed")
-    b(fig, *D, cy0, cy1, r"Offset ŷ$_{\rm clin}$", "all genes")
+    # plain-text title so it sits on the same line as the other box titles (mathtext would make its box
+    # taller and use another font); "clin" is added as a subscript in the deck font
+    b(fig, *D, cy0, cy1, "Offset ŷ", "all genes")
+    t = fig.texts[-2]  # the title just drawn (the detail is the last text)
+    bb = t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
+    fig.text(bb.x1 - 0.0005, bb.y0 - 0.001, "clin", fontsize=SIZE["caption"], weight="bold", va="baseline")
     arrow(fig, (A[1], py), (B[0], py))
     arrow(fig, (C[1], py), (D[0], py))
     arrow(fig, (D[1], py), (ox - rx, py))
