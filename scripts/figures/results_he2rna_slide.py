@@ -76,7 +76,7 @@ def main():
     fig.text(mid, y, "Ours: FMCIB low rank", fontsize=SIZE["body"], weight="bold", ha="center", va="top")
     fig.text(cx[1], y - 0.026, f"{hvg:,} HVGs", fontsize=SIZE["caption"], color=COLOR["text2"], ha="center",
              va="top")
-    fig.text(cx[2], y - 0.026, "all genes", fontsize=SIZE["caption"], color=COLOR["text2"], ha="center", va="top")
+    fig.text(cx[2], y - 0.026, f"all genes ({ALL['n_genes']:,})", fontsize=SIZE["caption"], color=COLOR["text2"], ha="center", va="top")
     fig.add_artist(Line2D([cx[1] - 0.05, cx[2] + 0.05], [y - 0.058] * 2, color=OURS, lw=2.5,
                           transform=fig.transFigure))
 
@@ -114,9 +114,9 @@ def main():
             fig.text(cx[1], yc, o1, family=MONO if mono else None, **kw)
             fig.text(cx[2], yc, o2, family=MONO if mono else None, **kw)
         y -= rh
-    fig.text(T0, y - 0.018, "Bold = the setting that favors HE2RNA. Ours: pooled out-of-fold r; "
+    fig.text(T0, y - 0.018, "Bold is the setting that favors HE2RNA. Ours: pooled out-of-fold r; "
              "HE2RNA: r per fold, averaged over 5 folds.",
-             fontsize=SIZE["caption"], color=COLOR["text2"], va="top")
+             fontsize=SIZE["caption"], color=COLOR["text2"], va="top", linespacing=1.35)
 
     # ---------- why it is not a fair fight ----------
     R0 = 0.635
@@ -151,6 +151,9 @@ def main():
         fig.text(R1 - 0.01, yy - rh / 2, f"{v:.2f}", fontsize=SIZE["body"], va="center", ha="right", family=MONO,
                  weight="bold" if i == 2 else None)
         yy -= rh
+    fig.text(R0, yy - 0.015, "The same t-test formula applied to both settings,\n"
+             "so only n and the number of genes differ.",
+             fontsize=SIZE["caption"], color=COLOR["text2"], va="top", linespacing=1.35)
 
     # ---------- takeaway ----------
     fig.add_artist(Line2D([L0, R1], [0.125] * 2, color="#d6d6d6", lw=0.8, transform=fig.transFigure))
@@ -161,7 +164,6 @@ def main():
     fig.text(L0, 0.055,
              "Imaging adds only +0.017 r beyond clinical variables: most of our signal comes from histological type, "
              "smoking and mutations, not from the CT.\n"
-             "r needed: observed in each study (table); strictest Holm–Šidák cutoff, one-sided t approximation, α = 0.05 (right). "
              "HE2RNA: Schmauch et al., "
              "Nat. Commun. 2020.",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="center", linespacing=1.35)

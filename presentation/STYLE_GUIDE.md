@@ -8,6 +8,17 @@ style evolves. The values in sections 1–5 are also the constants in
 
 | Output (`../outputs/`, PNG + SVG) | Script | Content |
 |---|---|---|
+| `intro_title_slide` | `scripts/figures/intro_title_slide.py` | Slide 1: thesis title, one-line description, student, supervisors; CT / clinical / RNA-seq hue rule |
+| `intro_nsclc_slide` | `scripts/figures/intro_nsclc_slide.py` | Slide 2: GLOBOCAN 2022 numbers, NSCLC ≈ 85% vs SCLC bar |
+| `intro_tissue_vs_ct_slide` | `scripts/figures/intro_tissue_vs_ct_slide.py` | Slide 3: molecular analysis needs tissue (biopsy risk, heterogeneity) vs CT (routine, NLST), the thesis question |
+| `intro_fields_slide` | `scripts/figures/intro_fields_slide.py` | Slide 4: radiomics ↔ radiogenomics (⊃ radiotranscriptomics, this thesis) ↔ transcriptomics |
+| `intro_rnaseq_slide` | `scripts/figures/intro_rnaseq_slide.py` | Slide 5: DNA → RNA → protein, RNA-seq steps, why expression helps |
+| `intro_dataset_slide` | `scripts/figures/intro_dataset_slide.py` | Slide 6: NSCLC Radiogenomics contents + patients 211 → 130 RNA-seq → 117 modelling cohort |
+
+Intro slides are text-led, so they use bigger text than the figure slides (`scripts/figures/intro.py`: lead 13 pt bold, detail 11 pt, big numbers 34 pt) and an 8-pt sources line at the bottom.
+
+| Output | Script | Content |
+|---|---|---|
 | `dataset_features_slide` | `scripts/figures/dataset_features_slide.py` | The 70 per-patient features (CT semantic + clinical), as % of patients |
 | `dataset_overview_slide` | `scripts/figures/dataset_overview_slide.py` | What the dataset contains: CT + tumor mask (R01-003) and tumor RNA-seq |
 | `he2rna_slide` | `scripts/figures/he2rna_slide.py` | HE2RNA related work: architecture, TCGA results, their Fig. 5d (`assets/he2rna_fig5d.png`, CC BY 4.0). Section rules use a histology magenta `#c2417a` |
