@@ -21,6 +21,8 @@ Feature sets (--feature-set)
               EGFR/KRAS/ALK) — how much is predictable without any imaging
   imaging   : enabled groups except clinical_* (semantic CT + radiomics)
   all       : every feature column
+--exclude-groups drops named tokenizer groups from the set, e.g. the tissue-derived
+clinical_pathology and clinical_genomics (not known before surgery).
 
 Gene set: if gene_pretraining.checkpoint is set with restrict_hvg_to_vocab, HVGs
 are picked from the pretrained vocabulary (as in train.py). If tcga_pca is
@@ -30,11 +32,14 @@ models of the run, so the models stay comparable.
     uv run python -m scripts.baseline
     uv run python -m scripts.baseline --feature-set clinical
     uv run python -m scripts.baseline --models ridge tcga_pca gse_pca --pca-components 20
+    uv run python -m scripts.baseline --models ridge tcga_pca gse_pca \
+        --exclude-groups clinical_pathology clinical_genomics
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import time
 from pathlib import Path
@@ -132,6 +137,10 @@ def main():
     parser.add_argument("--config", default=DEFAULT_CONFIG)
     parser.add_argument("--models", nargs="+", default=["ridge", "pls"], choices=MODELS)
     parser.add_argument("--feature-set", default="tokenizer", choices=FEATURE_SETS)
+    parser.add_argument("--exclude-groups", nargs="+", default=[],
+                        help="tokenizer groups to drop from the feature set")
+    parser.add_argument("--run-name", default=None,
+                        help="name of the output directory (default: built from the feature set)")
     parser.add_argument("--pls-components", type=int, default=2)
     parser.add_argument("--pca-components", type=int, default=20)
     parser.add_argument("--tcga", default="data/tcga_lung/tcga_lung_fpkm.npz",
@@ -145,7 +154,8 @@ def main():
     data = load_tabular_data(cfg)
     splits = make_splits(cfg, len(data["sample_ids"]), seed)
 
-    feature_cols = feature_idx(cfg, data["feature_names"], args.feature_set)
+    feature_cols = feature_idx(cfg, data["feature_names"], args.feature_set,
+                               exclude_groups=args.exclude_groups)
     logger.info(f"Using {len(feature_cols)} features: "
                 f"{[data['feature_names'][i] for i in feature_cols]}")
 
@@ -153,8 +163,16 @@ def main():
             if "tcga_pca" in args.models else None)
     candidate_genes = get_candidate_genes(cfg, tcga)
 
+    run_name = args.run_name or (args.feature_set
+                                 + "".join(f"-no_{group}" for group in args.exclude_groups))
+    if len(run_name) > 120:  # keep the directory name within filesystem limits
+        digest = hashlib.sha1(run_name.encode()).hexdigest()[:8]
+        run_name = f"{args.feature_set}-excl{len(args.exclude_groups)}_{digest}"
     run_dir = (Path(cfg["training"].get("output_dir", "outputs"))
-               / f"baseline_{args.feature_set}_{int(time.time())}")
+               / f"baseline_{run_name}_{int(time.time())}")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "features.txt").write_text(
+        "\n".join(data["feature_names"][i] for i in feature_cols) + "\n")
     summary = []
     for model_name in args.models:
         model_dir = run_dir / model_name
@@ -164,7 +182,7 @@ def main():
             for fold, split_idx in enumerate(splits)]
         pooled = aggregate_folds(fold_results, model_dir, cfg, seed)
         pooled_metrics = pooled["metrics"]
-        summary.append({"model": model_name, "feature_set": args.feature_set,
+        summary.append({"model": model_name, "feature_set": run_name,
                         "n_genes": len(pooled["per_gene_df"]),
                         "pooled_mean_gene_r": pooled_metrics["mean_per_gene_pearson"],
                         "pooled_median_gene_r": pooled_metrics["median_per_gene_pearson"],

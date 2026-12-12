@@ -44,3 +44,24 @@ def _square(fig, x, y, color, s=0.011):
     from scripts.figures.style import SLIDE_H_IN, SLIDE_W_IN
 
     return Rectangle((x, y), s, s * SLIDE_W_IN / SLIDE_H_IN, color=color, transform=fig.transFigure)
+
+
+def logo(fig, path, height=0.13, top_y=0.885):
+    """The AUA logo top right, `height` a fraction of the slide height. Embedded at full resolution
+    (interpolation "none": matplotlib would otherwise resample it to the figure dpi in the SVG).
+    Prints a warning and draws nothing if the file is missing."""
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+
+    from scripts.figures.style import SLIDE_H_IN, SLIDE_W_IN
+
+    path = Path(path)
+    if not path.is_file():
+        print(f"warning: no logo at {path}, drawing the slide without it")
+        return
+    img = plt.imread(path)
+    w = height * (img.shape[1] / img.shape[0]) * SLIDE_H_IN / SLIDE_W_IN
+    ax = fig.add_axes([1 - MARGIN_X - 0.03 - w, top_y - height, w, height])
+    ax.imshow(img, interpolation="none")
+    ax.axis("off")

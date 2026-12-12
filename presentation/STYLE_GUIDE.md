@@ -14,6 +14,8 @@ style evolves. The values in sections 1–5 are also the constants in
 | `intro_fields_slide` | `scripts/figures/intro_fields_slide.py` | Slide 4: radiomics ↔ radiogenomics (⊃ radiotranscriptomics, this thesis) ↔ transcriptomics |
 | `intro_rnaseq_slide` | `scripts/figures/intro_rnaseq_slide.py` | Slide 5: DNA → RNA → protein, RNA-seq steps, why expression helps |
 | `intro_dataset_slide` | `scripts/figures/intro_dataset_slide.py` | Slide 6: NSCLC Radiogenomics contents + patients 211 → 130 RNA-seq → 117 modelling cohort |
+| `methods_statistics_slide` | `scripts/figures/methods_statistics_slide.py` | Formulas: per-gene Pearson r, within-fold permutation p, Holm–Šidák, t approximation of the r needed (ours 0.37, HE2RNA 0.14) |
+| `outro_thanks_slide` | `scripts/figures/outro_thanks_slide.py` | Closing slide: Thank you / Questions?, student, supervisors, AUA logo |
 
 Intro slides are text-led, so they use bigger text than the figure slides (`scripts/figures/intro.py`: lead 13 pt bold, detail 11 pt, big numbers 34 pt) and an 8-pt sources line at the bottom.
 

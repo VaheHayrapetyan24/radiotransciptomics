@@ -12,11 +12,10 @@ Writes outputs/intro_title_slide.png and .svg. Style: scripts/figures/style.py.
 """
 
 import argparse
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 
-from scripts.figures.style import COLOR, MARGIN_X, SIZE, SLIDE_H_IN, SLIDE_W_IN, new_slide, save
+from scripts.figures.intro import logo
+from scripts.figures.style import COLOR, MARGIN_X, SIZE, new_slide, save
 
 X = MARGIN_X + 0.03
 
@@ -51,17 +50,7 @@ def main():
              va="center")
     fig.text(sx, 0.15, "Supervisors", fontsize=SIZE["subtitle"], color=COLOR["text2"], va="center")
 
-    logo = Path(args.logo)
-    if logo.is_file():
-        img = plt.imread(logo)
-        h = args.logo_height
-        w = h * (img.shape[1] / img.shape[0]) * SLIDE_H_IN / SLIDE_W_IN
-        top_y = 0.885
-        ax = fig.add_axes([1 - MARGIN_X - 0.03 - w, top_y - h, w, h])
-        ax.imshow(img, interpolation="none")  # "none": embed the original pixels in the SVG, no resampling
-        ax.axis("off")
-    else:
-        print(f"warning: no logo at {logo}, drawing the slide without it")
+    logo(fig, args.logo, height=args.logo_height)
 
     save(fig, args.out)
 

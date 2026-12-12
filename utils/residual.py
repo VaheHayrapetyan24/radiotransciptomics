@@ -20,7 +20,7 @@ from sklearn.linear_model import RidgeCV
 from sklearn.model_selection import KFold
 
 from models.tokenizer import assign_feature_groups
-from utils.data.tcga import TCGAAxes
+from utils.data.tcga import TCGAAxes, pca_axes
 from utils.evaluation.cross_validation import pool_folds, pooled_gene_r, within_fold_bootstrap
 
 logger = logging.getLogger(__name__)
@@ -47,12 +47,19 @@ class LowRankRidge:
         return self.ridge.predict(X) @ self.gene_axes
 
 
-def feature_idx(cfg: dict, feature_names: list[str], feature_set: str) -> np.ndarray:
+def feature_idx(cfg: dict, feature_names: list[str], feature_set: str,
+                exclude_groups: list[str] | None = None,
+                include_groups: list[str] | None = None) -> np.ndarray:
     """Columns of ``feature_names`` in a feature set, using the enabled tokenizer groups.
-    "clinical" = the groups named clinical_*, "imaging" = all other groups."""
+    "clinical" = the groups named clinical_*, "imaging" = all other groups.
+    ``exclude_groups`` drops the named tokenizer groups; ``include_groups`` keeps only the
+    named ones (neither is allowed with "all")."""
     if feature_set not in FEATURE_SETS:
         raise ValueError(f"feature_set must be one of {FEATURE_SETS}, got '{feature_set}'")
+    exclude_groups = list(exclude_groups or [])
     if feature_set == "all":
+        if exclude_groups or include_groups:
+            raise ValueError("exclude_groups / include_groups cannot be used with feature_set 'all'")
         return np.arange(len(feature_names))
     group_indices, group_names = assign_feature_groups(feature_names, cfg["tokenizer"]["feature_groups"])
     groups = list(zip(group_names, group_indices))
@@ -60,6 +67,13 @@ def feature_idx(cfg: dict, feature_names: list[str], feature_set: str) -> np.nda
         groups = [(name, idx) for name, idx in groups if name.startswith("clinical_")]
     elif feature_set == "imaging":
         groups = [(name, idx) for name, idx in groups if not name.startswith("clinical_")]
+    unknown = (set(exclude_groups) | set(include_groups or [])) - {name for name, _ in groups}
+    if unknown:
+        raise ValueError(f"exclude_groups {sorted(unknown)} are not enabled groups of "
+                         f"feature set '{feature_set}'")
+    groups = [(name, idx) for name, idx in groups if name not in exclude_groups]
+    if include_groups is not None:
+        groups = [(name, idx) for name, idx in groups if name in include_groups]
     if not groups:
         raise ValueError(f"No enabled tokenizer groups for feature set '{feature_set}'")
     logger.info(f"Feature set '{feature_set}': groups {[name for name, _ in groups]}")
@@ -99,16 +113,27 @@ def make_fold_axes_fn(cfg: dict, data: dict, tcga: TCGAAxes, seed: int):
     """
     residual_cfg = cfg.get("residual") or {}
     residual_enabled = residual_cfg.get("enabled", False)
-    offset_feature_set = residual_cfg.get("feature_set", "clinical")
-    offset_feature_cols = (feature_idx(cfg, data["feature_names"], offset_feature_set)
+    offset_groups = residual_cfg.get("offset_groups")
+    # offset_groups (a list of tokenizer groups) overrides feature_set
+    offset_feature_set = "tokenizer" if offset_groups else residual_cfg.get("feature_set", "clinical")
+    offset_feature_cols = (feature_idx(cfg, data["feature_names"], offset_feature_set,
+                                       include_groups=offset_groups)
                            if residual_enabled else None)
+    if offset_groups:
+        offset_feature_set = "+".join(offset_groups)
     n_axes = int(residual_cfg.get("pca_components", 20))
+    # tcga: the fold genes' top PCA axes in TCGA (z-scored within TCGA), as the tcga_pca baseline
+    # gse : the top PCA axes of the fold's own TRAIN expression, as the gse_pca baseline
+    axes_source = residual_cfg.get("axes", "tcga")
 
     def select_offset_features(features):
         return None if features is None else features[:, offset_feature_cols]
 
     def compute_fold_axes(split: dict) -> dict:
-        W, _ = tcga.axes(split["gene_names"], n_axes)
+        if axes_source == "gse":
+            W = pca_axes(split["expression_train"], n_axes)
+        else:
+            W, _ = tcga.axes(split["gene_names"], n_axes)
         fold_axes = {"axes": W}
         target = split["expression_train"]
         if residual_enabled:
@@ -120,7 +145,7 @@ def make_fold_axes_fn(cfg: dict, data: dict, tcga: TCGAAxes, seed: int):
             train_offset_r = pooled_gene_r(offset_train, split["expression_train"],
                                            np.zeros(len(offset_train), dtype=int)).mean()
             logger.info(f"Residual offset: {len(offset_feature_cols)} '{offset_feature_set}' "
-                        f"features, {len(W)} tcga axes | cross-fitted train mean gene r "
+                        f"features, {len(W)} {axes_source} axes | cross-fitted train mean gene r "
                         f"{train_offset_r:.3f}")
             fold_axes.update(train=offset_train, val=offset_val, test=offset_test)
             target = target - offset_train

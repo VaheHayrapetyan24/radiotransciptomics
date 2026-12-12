@@ -53,7 +53,7 @@ tokenizer:
         ]
 
     - name: "clinical_pathology"
-      enabled: true
+      enabled: false # tissue-derived (resected tumour): not a non-invasive input
       keywords:
         [
           "histology_adeno",
@@ -65,7 +65,7 @@ tokenizer:
         ]
 
     - name: "clinical_genomics"
-      enabled: true
+      enabled: false # tissue-derived (molecular tests): not a non-invasive input
       keywords:
         ["egfr_mutant", "kras_mutant", "alk_mutant"]
 

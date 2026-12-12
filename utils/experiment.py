@@ -13,7 +13,8 @@ per-fold datasets.
 and returns an ``Experiment`` whose ``fold_datasets`` builds each fold's datasets.
 
 Note: steps 4 and 2 change ``cfg["tokenizer"]["feature_groups"]`` in place (clinical
-groups disabled for ``residual.network_inputs: imaging``, the FMCIB group appended),
+groups disabled for ``residual.network_inputs: imaging`` or not listed in
+``residual.network_groups``, the FMCIB group appended),
 because the model is built from those groups.
 """
 
@@ -194,7 +195,11 @@ def prepare_experiment(cfg: dict, seed: int) -> Experiment:
 
     # ── Gene axes and clinical-residual offsets ───────────────────────────────
     # clinical columns, read before any group is disabled below
-    clinical_cols = (feature_idx(cfg, data["feature_names"], "clinical")
+    # (with residual.offset_groups: the offset's columns, so the shuffle control leaves the
+    # offset's inputs paired and scrambles only what the network alone sees)
+    offset_groups = residual_cfg.get("offset_groups") if residual_enabled else None
+    clinical_cols = ((feature_idx(cfg, data["feature_names"], "tokenizer", include_groups=offset_groups)
+                      if offset_groups else feature_idx(cfg, data["feature_names"], "clinical"))
                      if residual_enabled or imaging_cfg.get("shuffle_control", False) else None)
     fold_axes_fn = None
     if residual_enabled or lowrank_head:
@@ -204,14 +209,21 @@ def prepare_experiment(cfg: dict, seed: int) -> Experiment:
                            else candidate_genes & set(tcga.genes))
         fold_axes_fn = make_fold_axes_fn(cfg, data, tcga, seed)
     if residual_enabled:
-        if residual_cfg.get("network_inputs", "all") == "imaging":
+        network_groups = residual_cfg.get("network_groups")
+        if network_groups:
+            # explicit list of the token groups the network sees (FMCIB is added below)
+            for group in cfg["tokenizer"]["feature_groups"]:
+                group["enabled"] = group.get("enabled", True) and group["name"] in network_groups
+            logger.info(f"Residual network inputs: groups {network_groups}")
+        elif residual_cfg.get("network_inputs", "all") == "imaging":
             # the offset already uses the clinical columns; the network sees imaging only
             for group in cfg["tokenizer"]["feature_groups"]:
                 if group["name"].startswith("clinical_"):
                     group["enabled"] = False
             logger.info("Residual network inputs: imaging only (clinical_* token groups disabled)")
         logger.info(f"Clinical-residual model ON: offset from "
-                    f"'{residual_cfg.get('feature_set', 'clinical')}' features, network predicts "
+                    f"'{residual_cfg.get('offset_groups') or residual_cfg.get('feature_set', 'clinical')}'"
+                    f" features, network predicts "
                     f"the residual")
 
     if imaging_cfg.get("shuffle_control", False):

@@ -134,6 +134,19 @@ def validate_config(cfg: dict):
     residual_cfg = cfg.get("residual") or {}
     if residual_cfg.get("enabled", False) and residual_cfg.get("network_inputs", "all") not in ("all", "imaging"):
         raise ValueError("residual.network_inputs must be 'all' or 'imaging'")
+    if residual_cfg.get("axes", "tcga") not in ("tcga", "gse"):
+        raise ValueError("residual.axes must be 'tcga' or 'gse'")
+    groups_by_name = {group["name"]: group for group in cfg["tokenizer"]["feature_groups"]}
+    for key in ("offset_groups", "network_groups"):
+        names = residual_cfg.get(key)
+        if names is None:
+            continue
+        if not isinstance(names, list) or not names:
+            raise ValueError(f"residual.{key} must be a non-empty list of tokenizer group names")
+        bad = [name for name in names
+               if name not in groups_by_name or not groups_by_name[name].get("enabled", True)]
+        if bad:
+            raise ValueError(f"residual.{key}: {bad} are not enabled tokenizer groups")
     # the TCGA gene axes are used by the clinical offset and by the low-rank head
     if residual_cfg.get("enabled", False) or head == "lowrank":
         if not Path(residual_cfg.get("tcga_path", "")).exists():
