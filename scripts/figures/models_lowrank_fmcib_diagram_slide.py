@@ -1,7 +1,7 @@
 """
 Slide figure: Models: FMCIB Low Rank, slide 2. The low-rank residual model, redrawn left to right from
-paper/figures/residual.tex (thesis section "Low-rank residual model with FMCIB",
-configs/examples/residual_lowrank_small_fmcib.yaml, run_1794508104). No results on this slide.
+paper/figures/residual_preop.tex (thesis section "Low-rank residual model with FMCIB",
+sweep_configs/preop/s4_preop_semoffset_gse.yaml, run_1797076356). No results on this slide.
 
     uv run python -m scripts.figures.models_lowrank_fmcib_diagram_slide
 
@@ -54,7 +54,7 @@ def main():
 
     fig = new_slide()
     slide_title(fig, "Models: FMCIB Low Rank",
-                "The clinical baseline's prediction, plus a small imaging network that corrects it on the same 20 TCGA axes",
+                "The baseline's prediction, plus a small network on computed CT features that corrects it on the same 20 axes",
                 show=not args.no_title, underline=COLOR["m_lowrank"])
 
     # columns (x0, x1)
@@ -72,12 +72,11 @@ def main():
     fig.add_artist(FancyBboxPatch((gx0, gy0), gx1 - gx0, gy1 - gy0, boxstyle="round,pad=0,rounding_size=0.01",
                                   fc="#fafafa", ec="#bdbdbd", lw=1, ls=(0, (4, 3)), transform=fig.transFigure,
                                   mutation_aspect=ASPECT))
-    fig.text(gx1 - 0.008, gy1 - 0.014, r"network $f_\theta$ · 48k trained parameters", fontsize=SIZE["caption"],
+    fig.text(gx1 - 0.008, gy1 - 0.014, r"network $f_\theta$ · 44k trained parameters", fontsize=SIZE["caption"],
              color=COLOR["text2"], ha="right", va="top", style="italic")
 
     # ---------- imaging inputs ----------
-    r1, r2, r3 = (0.705, 0.775), (0.61, 0.68), (0.492, 0.59)
-    b(fig, *A, *r1, "Semantic CT", "4 groups", "ct")
+    r2, r3 = (0.64, 0.74), (0.492, 0.59)
     b(fig, *A, *r2, "PyRadiomics", "6 groups", "ct")
     b(fig, *A, *r3, "CT crop", "50³ at 1 mm", "ct")
     b(fig, *B, *r3, "FMCIB", "4,096 features", "frozen_ct")
@@ -85,13 +84,13 @@ def main():
     c3 = sum(r3) / 2
     arrow(fig, (A[1], c3), (B[0], c3))
     arrow(fig, (B[1], c3), (C[0], c3))
-    for r in (r1, r2, r3):
+    for r in (r2, r3):
         cy = sum(r) / 2
         arrow(fig, (C[1] if r is r3 else A[1], cy), (D[0], cy))
 
     # ---------- network ----------
-    b(fig, *D, r3[0], r1[1], "Projection", "per group:\nLinear → LayerNorm\n\n11 tokens\nd = 64", "trained")
-    ny = (0.59, 0.69)
+    b(fig, *D, r3[0], r2[1], "Projection", "per group:\nLinear → LayerNorm\n\n7 tokens\nd = 64", "trained")
+    ny = (0.566, 0.666)
     ncy = sum(ny) / 2
     b(fig, *E, *ny, "Encoder layer", "1 transformer layer\n4 heads, FF 128", "trained")
     b(fig, *F, *ny, "Mean pool", "over the tokens\n→ LayerNorm", "trained")
@@ -109,7 +108,7 @@ def main():
     my = 0.42
     op(fig, ox, my, "times")
     wy = (my - 0.045, my + 0.045)
-    b(fig, F[0], G[1], *wy, r"TCGA axes $W^{\top}$", "same 20 axes as the baseline", "frozen_rna")
+    b(fig, F[0], G[1], *wy, r"Gene axes $W^{\top}$", "same 20 axes as the baseline", "fixed")
     arrow(fig, (ox, ncy - ry), (ox, my + ry))
     arrow(fig, (G[1], my), (ox - rx, my))
 
@@ -117,18 +116,20 @@ def main():
     op(fig, ox, py, "plus")
     arrow(fig, (ox, my - ry), (ox, py + ry))
 
-    # ---------- clinical branch ----------
+    # ---------- baseline (offset) branch ----------
     cy0, cy1 = py - 0.05, py + 0.05
-    b(fig, *A, cy0, cy1, "Clinical x", "14 features", "clinical")
-    b(fig, B[0], C[1], cy0, cy1, "Clinical baseline", "ridge onto the 20 TCGA axes;\ncross-fitted for training patients",
+    b(fig, *A, py + 0.005, cy1, "Demographics · 5", None, "clinical")
+    b(fig, *A, cy0, py - 0.005, "Semantic CT · 52", None, "ct")
+    b(fig, B[0], C[1], cy0, cy1, "Low-rank baseline", "ridge onto the 20 gene axes;\ncross-fitted for training patients",
       "fixed")
     # plain-text title so it sits on the same line as the other box titles (mathtext would make its box
-    # taller and use another font); "clin" is added as a subscript in the deck font
+    # taller and use another font); "base" is added as a subscript in the deck font
     b(fig, *D, cy0, cy1, "Offset ŷ", "all genes")
     t = fig.texts[-2]  # the title just drawn (the detail is the last text)
     bb = t.get_window_extent(fig.canvas.get_renderer()).transformed(fig.transFigure.inverted())
-    fig.text(bb.x1 - 0.0005, bb.y0 - 0.001, "clin", fontsize=SIZE["caption"], weight="bold", va="baseline")
-    arrow(fig, (A[1], py), (B[0], py))
+    fig.text(bb.x1 - 0.0005, bb.y0 - 0.001, "base", fontsize=SIZE["caption"], weight="bold", va="baseline")
+    for yy in (py + 0.0275, py - 0.0275):
+        arrow(fig, (A[1], yy), (B[0], yy))
     arrow(fig, (C[1], py), (D[0], py))
     arrow(fig, (D[1], py), (ox - rx, py))
 
@@ -137,18 +138,18 @@ def main():
     arrow(fig, (ox, py - ry), (ox, 0.19))
 
     # the model in one line
-    fig.text(MARGIN_X, 0.415, r"ŷ = ŷ$_{\rm clin}$ + $W^{\top}(\sigma \odot f_\theta(x_{\rm img}))$", fontsize=15,
+    fig.text(MARGIN_X, 0.415, r"ŷ = ŷ$_{\rm base}$ + $W^{\top}(\sigma \odot f_\theta(x_{\rm img}))$", fontsize=15,
              va="center")
 
     # ---------- legend + how it works ----------
-    legend(fig, MARGIN_X, 0.205, ["data", "trained", "frozen_ct", "frozen_rna", "fixed"], gap=0.165,
+    legend(fig, MARGIN_X, 0.205, ["data", "trained", "frozen_ct", "fixed"], gap=0.2,
            labels={"trained": "trained on GSE103584", "frozen_ct": "pretrained (FMCIB), frozen",
-                   "frozen_rna": "from TCGA, fixed"})
+                   "fixed": "fitted beforehand on the training patients, fixed"})
     items = [
         ("Starts at the baseline.",
-         "The last layer is zero at start, so training begins exactly at the clinical prediction."),
-        ("Imaging only.",
-         "The network sees 4 semantic + 6 radiomic groups + 1 FMCIB token; clinical data enter only via the offset."),
+         "The last layer is zero at start, so training begins exactly at the baseline's prediction."),
+        ("Computed CT only.",
+         "The network sees 6 PyRadiomics groups + 1 FMCIB token; demographics and semantic CT enter only via the offset."),
         ("Small and low-rank.",
          "It only predicts 20 axis scores, scaled by σ (spread of the residual on each axis); loss on the total ŷ."),
     ]

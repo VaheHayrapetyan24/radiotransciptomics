@@ -68,6 +68,11 @@ COLUMNS = [
     ]),
 ]
 
+# measured on the tumor tissue (pathology report, molecular testing): not used by any model (thesis
+# paragraph "Excluded clinical variables"); drawn in grey
+EXCLUDED = {"Histology & stage", "Invasion", "Mutations"}
+GREY, GREY_RAMP = "#a8a8a8", ["#e3e3e3", "#cdcdcd", "#a8a8a8", "#8c8c8c"]
+
 OMITTED = ("periphery scarring, bronchovascular thickening, centrilobular finding, cavitation, "
            "large-cell histology, ALK translocation, % ground-glass")
 
@@ -85,8 +90,8 @@ def main():
     fig = new_slide()
     top = slide_title(
         fig, "NSCLC Radiogenomics: per-patient features",
-        "47 radiologist-annotated CT semantic features (AIM) + 23 clinical, pathology and mutation labels"
-        " · bars = % of patients with the feature",
+        "47 radiologist-annotated CT semantic features (AIM) + 23 clinical labels · bars = % of patients"
+        " · grey = measured on tumor tissue, not used",
         show=not args.no_title,
     )
     # Row pitch from the tallest column so everything fits between the heading and the footnote.
@@ -103,10 +108,14 @@ def main():
         y = top - 0.02
         for gname, rows in groups:
             y -= line
-            fig.text(x0, y, gname.upper(), fontsize=SIZE["group"], weight="bold", color=COLOR["text2"], va="center")
+            excluded = gname in EXCLUDED
+            color, ramp = (GREY, GREY_RAMP) if excluded else (COLOR[theme], COLOR[f"{theme}_ramp"])
+            fig.text(x0, y, gname.upper() + (" · not used (tissue)" if excluded else ""), fontsize=SIZE["group"],
+                     weight="bold", color=COLOR["text2"], va="center")
             for r in rows:
                 y -= line
-                fig.text(x0 + 0.006, y, r[2], fontsize=SIZE["body"], va="center")
+                fig.text(x0 + 0.006, y, r[2], fontsize=SIZE["body"], va="center",
+                         color=COLOR["text2"] if excluded else COLOR["text"])
                 h = line * 0.62
                 fig.add_artist(plt.Rectangle((bx0, y - h / 2), bw, h, color=COLOR["track"], lw=0, transform=fig.transFigure))
                 if r[0] == "bin":

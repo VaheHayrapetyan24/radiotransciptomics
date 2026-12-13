@@ -17,14 +17,14 @@ from scripts.figures.diagram import ASPECT, arrow, box
 from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, save, section_heading, slide_title
 
 COMPONENTS = [
-    ("Tokenizer", "one small MLP per feature group (diagram below); worked better than one linear layer"),
+    ("Tokenizer", "one small MLP per feature group (diagram below), + a learned position embedding"),
     ("Image token", "the frozen 3D ResNet from pretraining 2 turns the CT patch into one token"),
-    ("Encoder", "self-attention across the 14 tokens: 1 layer, 2 heads, GELU, dropout 0.15"),
+    ("Encoder", "self-attention across the 12 tokens: 1 layer, 2 heads, GELU, dropout 0.15"),
     ("Latent bridge", "Perceiver-style: 8 learned queries summarize the tokens into 8 latents ẑ"),
     ("Gene decoder", "DETR-style: one query per gene reads the latents; decoder and head frozen"),
-    ("Alignment loss", "pulls ẑ toward the latents z the RNA encoder makes from the measured expression"),
-    ("Expression loss", "0.4 MSE + 0.1 PCS + 0.5 PCG, plus the alignment loss with weight 1"),
-    ("Training", r"AdamW, learning rate $5\times10^{-5}$, 150 epochs, batch 16"),
+    ("Alignment loss", "stage 1: pulls ẑ toward the latents z the RNA encoder makes from the expression"),
+    ("Expression loss", "stage 2: 0.4 MSE + 0.1 PCS + 0.5 PCG, trains only the 2,000 gene queries"),
+    ("Training", r"AdamW, lr $5\times10^{-5}$, batch 16: stage 1 300 epochs, stage 2 150 (no weight decay)"),
 ]
 
 SETTINGS = [
@@ -36,7 +36,8 @@ SETTINGS = [
     ("Feed-forward width", "512"),
     ("Dropout", "0.15"),
     ("Gene queries / outputs", "2,000"),
-    ("Parameters", "6.9M"),
+    ("Parameters", "6.8M"),
+    ("Trained: stage 1 / 2", "1.8M / 0.5M"),
 ]
 
 
@@ -88,7 +89,7 @@ def main():
     fig.add_artist(FancyBboxPatch((mx0 - 0.012, by - 0.03), mx1 - mx0 + 0.024, bh + 0.075,
                                   boxstyle="round,pad=0,rounding_size=0.01", fc="#fafafa", ec="#bdbdbd", lw=1,
                                   ls=(0, (3, 2)), transform=fig.transFigure, mutation_aspect=ASPECT))
-    fig.text(mx0, by + bh + 0.03, "MLP projection (its own weights for each of the 13 groups)",
+    fig.text(mx0, by + bh + 0.03, "MLP projection (its own weights for each of the 11 groups)",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="center")
     lg = 0.014
     lw = (mx1 - mx0 - (len(layers) - 1) * lg) / len(layers)

@@ -1,12 +1,13 @@
 """
-Slide figure: Results: genes well predicted by all three models (clinical baseline, Transformer, FMCIB low
-rank) on the 2,000-HVG runs of the thesis (1,765 genes selected in all five folds, pooled out-of-fold, n = 117).
+Slide figure: Results: genes well predicted by all three models (low-rank baseline, Transformer, FMCIB low
+rank; pre-operative inputs only) on the 2,000-HVG runs of the thesis (1,765 genes selected in all five folds, pooled out-of-fold, n = 117).
 
 "Well predicted by all" = significant in all three models (permutation test, Holm–Šidák, α = 0.05).
 Top: heatmap of per-gene r for the top 25 of those genes, ranked by their lowest r across the three models.
 Bottom left: metrics of each model on the shared genes. Bottom right: overlap counts.
 
-Read from outputs/comparison_encoder_v3/per_gene.csv (same runs as results_three_models_slide).
+Read from outputs/comparison_preop/slides/per_gene.csv (same runs as results_three_models_slide; the
+per-gene r are those of the thesis report outputs/comparison_preop/two_stage_vs_semantic_offset).
 
     uv run python -m scripts.figures.results_shared_genes_slide
 
@@ -25,22 +26,24 @@ from matplotlib.patches import Rectangle
 from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, pct, rnd, save, section_heading, \
     slide_title
 
-CMP = Path("outputs/comparison_encoder_v3")
-BASE, TRANS, LOWR = "baseline", "transformer_v3", "lowrank_fmcib"
+CMP = Path("outputs/comparison_preop/slides")
+BASE, TRANS, LOWR = "baseline", "tv3_preop_2stage", "lowrank_fmcib"
 MODELS = [BASE, TRANS, LOWR]
-NAME = {BASE: "Clinical baseline", TRANS: "Transformer", LOWR: "FMCIB low rank"}
+NAME = {BASE: "Baseline", TRANS: "Transformer", LOWR: "FMCIB low rank"}
 MCOLOR = {BASE: COLOR["m_baseline"], TRANS: COLOR["m_transformer"], LOWR: COLOR["m_lowrank"]}
 N_SHOW = 25
-VMIN, VMAX = 0.5, 0.75
+VMIN, VMAX = 0.35, 0.55
+R_HI = 0.45  # "high r" cutoff for the counts (few genes reach 0.5 with pre-operative inputs)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="outputs/results_shared_genes_slide")
+    ap.add_argument("--comparison", type=Path, default=CMP, help="compare_models report directory")
     ap.add_argument("--no-title", action="store_true", help="leave out the title and subtitle")
     args = ap.parse_args()
 
-    pg = pd.read_csv(CMP / "per_gene.csv").set_index("gene")
+    pg = pd.read_csv(args.comparison / "per_gene.csv").set_index("gene")
     n_genes = len(pg)
     sig = pg[[f"{m}_significant" for m in MODELS]].astype(bool)
     n_sig = sig.sum(axis=1)
@@ -70,7 +73,7 @@ def main():
         for j in range(vals.shape[1]):
             v = vals[i, j]
             ax.text(j, i, f"{v:.2f}".lstrip("0"), ha="center", va="center", fontsize=SIZE["tick"],
-                    color="white" if v > 0.64 else COLOR["text"])
+                    color="white" if v > VMIN + 0.6 * (VMAX - VMIN) else COLOR["text"])
     ax.set_xticks(range(N_SHOW))
     ax.set_xticklabels(top.index, rotation=50, ha="right", rotation_mode="anchor", fontsize=SIZE["tick"],
                        style="italic")
@@ -86,7 +89,7 @@ def main():
         fig.add_artist(Line2D([L0, L0 + 0.01], [yy] * 2, color=MCOLOR[m], lw=3, transform=fig.transFigure))
         fig.text(L0 + 0.016, yy, NAME[m], fontsize=SIZE["body"], va="center")
     cax = fig.add_axes([hx1 + 0.012, hy, 0.008, hh])
-    cb = fig.colorbar(im, cax=cax, ticks=[0.5, 0.6, 0.7])
+    cb = fig.colorbar(im, cax=cax, ticks=[0.35, 0.45, 0.55])
     cb.outline.set_visible(False)
     cb.ax.tick_params(labelsize=SIZE["tick"], colors=COLOR["text2"], length=2, pad=1.5)
     cb.ax.set_title("r", fontsize=SIZE["tick"], color=COLOR["text2"], pad=3)
@@ -107,7 +110,7 @@ def main():
         ("Mean r", [f"{rnd(col[m].mean()):.3f}" for m in MODELS]),
         ("Median r", [f"{rnd(col[m].median()):.3f}" for m in MODELS]),
         ("Range of r", [f"{col[m].min():.2f}–{col[m].max():.2f}" for m in MODELS]),
-        ("Genes with r > 0.5", [f"{int((col[m] > 0.5).sum())}" for m in MODELS]),
+        (f"Genes with r > {R_HI}", [f"{int((col[m] > R_HI).sum())}" for m in MODELS]),
         (f"Mean r, all {n_genes:,} genes", [f"{rnd(allr[m].mean()):.3f}" for m in MODELS]),
     ]
     best = {i: int(np.argmax([float(v.split("–")[0]) for v in vals])) for i, (_, vals) in enumerate(rows)
@@ -131,11 +134,11 @@ def main():
     section_heading(fig, P0, R1, ty, "Overlap", COLOR["rna"])
     py = ty - 0.065
     counts = n_sig.value_counts()
-    both_r05 = int((pg[[f"{m}_r" for m in MODELS]].min(axis=1) > 0.5).sum())
+    both_hi = int((pg[[f"{m}_r" for m in MODELS]].min(axis=1) > R_HI).sum())
     facts = [
         (f"{counts.get(3, 0)}", f"significant in all 3 ({pct(counts.get(3, 0) / n_genes)})", True),
         (f"{counts.get(0, 0):,}", "significant in none", False),
-        (f"{both_r05}", "r > 0.5 in all 3", False),
+        (f"{both_hi}", f"r > {R_HI} in all 3", False),
     ]
     num_x = P0 + 0.07  # numbers right-aligned here, label starts just after
     for big, label, bold in facts:

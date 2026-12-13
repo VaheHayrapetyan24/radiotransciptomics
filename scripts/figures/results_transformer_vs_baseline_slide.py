@@ -1,12 +1,12 @@
 """
-Slide figure: Results: Transformer vs clinical baseline, on the 2,000-HVG runs of the thesis
+Slide figure: Results: Transformer vs low-rank baseline (pre-operative inputs only), on the 2,000-HVG runs of the thesis
 (1,765 genes selected in all five folds, pooled out-of-fold, n = 117). Left: per-gene r scatter
-(as in thesis Fig. gene_scatter, panel Transformer vs Clinical). Right: the main metrics and the
+(as in thesis Fig. gene_scatter, panel Transformer vs Baseline). Right: the main metrics and the
 paired bootstrap difference (thesis Tables main_results and paired_differences).
 
 Everything is read from the comparison report, nothing is recomputed except the scatter stats:
-  outputs/comparison_encoder_v3/{per_gene,summary,pairwise}.csv
-  baseline = outputs/baseline_clinical_1794489420/tcga_pca, transformer_v3 = outputs/run_1796278656
+  outputs/comparison_preop/slides/{per_gene,summary,pairwise}.csv
+  baseline = outputs/baseline_preop_demo_semantic_1797081580/gse_pca, tv3_preop_2stage = outputs/run_1797079795
 
     uv run python -m scripts.figures.results_transformer_vs_baseline_slide
 
@@ -24,8 +24,8 @@ from matplotlib.patches import Rectangle
 from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, pct, rnd, save, section_heading, \
     signed, slide_title
 
-CMP = Path("outputs/comparison_encoder_v3")
-BASE, TRANS, SHUF = "baseline", "transformer_v3", "transformer_v3_shuffled"
+CMP = Path("outputs/comparison_preop/slides")
+BASE, TRANS, SHUF = "baseline", "tv3_preop_2stage", "tv3_preop_2stage_shuffled"
 
 
 def main():
@@ -42,9 +42,9 @@ def main():
     shuf = pairwise.loc[f"{SHUF} - {TRANS}"]
 
     fig = new_slide()
-    top = slide_title(fig, "Results: Transformer vs Clinical Baseline",
+    top = slide_title(fig, "Results: Transformer vs Baseline",
                       "2,000 HVGs per fold · 1,765 genes selected in all 5 folds · "
-                      "pooled out-of-fold, n = 117 patients",
+                      "pre-operative inputs · pooled out-of-fold, n = 117 patients",
                       show=not args.no_title)
     L0, L1, R0, R1 = MARGIN_X, 0.47, 0.53, 1 - MARGIN_X
     c_base, c_trans = COLOR["m_baseline"], COLOR["m_transformer"]
@@ -73,7 +73,7 @@ def main():
     ax.axhline(0, color="#c8c8c8", lw=0.5, zorder=0)
     ax.axvline(0, color="#c8c8c8", lw=0.5, zorder=0)
     ax.set(xlim=lim, ylim=lim, aspect="equal")
-    ax.set_xlabel("Clinical baseline: per-gene r", fontsize=SIZE["caption"], color=COLOR["text2"])
+    ax.set_xlabel("Baseline: per-gene r", fontsize=SIZE["caption"], color=COLOR["text2"])
     ax.set_ylabel("Transformer: per-gene r", fontsize=SIZE["caption"], color=COLOR["text2"])
     ax.tick_params(labelsize=SIZE["tick"], colors=COLOR["text2"], length=2)
     for s in ("top", "right"):
@@ -91,15 +91,15 @@ def main():
             f"r between models {corr:.2f}",
             transform=ax.transAxes, va="top", fontsize=SIZE["caption"], color=COLOR["text"], linespacing=1.5)
     fig.text(L0, 0.03, "Each dot is a gene; above the dashed line = predicted better by the Transformer.\n"
-             "Significant: permutation test, Holm–Šidák, α = 0.05.",
+             "Significant: permutation test, Holm–Šidák, α = 0.05. demo = age, sex, smoking; sem. CT = semantic CT; "
+             "PyRad = PyRadiomics.",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="center", linespacing=1.3)
 
     # ---------- metrics table ----------
     section_heading(fig, R0, R1, top - 0.005, "Metrics", COLOR["rna"])
     cx = [R0 + 0.27, R0 + 0.385]  # column centres: baseline, transformer
     y = top - 0.04
-    fig.text(cx[0], y, "Clinical baseline", fontsize=SIZE["body"], weight="bold", ha="center", va="top",
-             linespacing=1.15, color=COLOR["text"])
+    fig.text(cx[0], y, "Baseline", fontsize=SIZE["body"], weight="bold", ha="center", va="top")
     fig.text(cx[1], y, "Transformer", fontsize=SIZE["body"], weight="bold", ha="center", va="top")
     for c, colour in zip(cx, (c_base, c_trans)):
         fig.add_artist(Line2D(
@@ -112,8 +112,8 @@ def main():
         ("Significant genes", f"{int(b.n_significant)} ({pct(b.frac_significant)})",
          f"{int(t.n_significant)} ({pct(t.frac_significant)})"),
         ("Genes with r > 0.5", f"{pct(b.frac_r_gt_05)}", f"{pct(t.frac_r_gt_05)}"),
-        ("Inputs", "clinical", "CT + clinical"),
-        ("Parameters", "20 ridge maps", "6.9M"),
+        ("Inputs", "demo + sem. CT", "+ PyRad + CT patch"),
+        ("Parameters", "20 ridge maps", "6.8M"),
     ]
     y -= 0.055
     for i, (label, vb, vt) in enumerate(rows):
@@ -132,7 +132,9 @@ def main():
     section_heading(fig, R0, R1, dy, "Paired difference: Transformer − baseline", COLOR["rna"])
     big = dy - 0.04
     fig.text(R0, big, f"Δr {signed(diff.delta_mean_r)}", fontsize=20, weight="bold", va="top")
-    fig.text(R0, big - 0.068, f"95% CI {signed(diff.ci_low)} to {signed(diff.ci_high)}: not significant\n"
+    sig = diff.ci_low > 0 or diff.ci_high < 0
+    fig.text(R0, big - 0.068, f"95% CI {signed(diff.ci_low)} to {signed(diff.ci_high)}: "
+             f"{'significant' if sig else 'not significant'}\n"
              "paired patient bootstrap, 2,000 resamples",
              fontsize=SIZE["body"], va="top", linespacing=1.5)
     fig.text(R0 + 0.23, big - 0.005,

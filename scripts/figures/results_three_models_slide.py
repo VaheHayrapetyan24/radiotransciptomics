@@ -1,16 +1,18 @@
 """
-Slide figure: Results: all three models (clinical baseline, Transformer, FMCIB low rank) on the
-2,000-HVG runs of the thesis (1,765 genes selected in all five folds, pooled out-of-fold, n = 117),
+Slide figure: Results: all three models (low-rank baseline, Transformer, FMCIB low rank; pre-operative
+inputs only) on the 2,000-HVG runs of the thesis (1,765 genes selected in all five folds, pooled out-of-fold, n = 117),
 laid out like results_transformer_vs_baseline_slide. Top: the three pairwise per-gene r scatters
 (as in thesis Fig. gene_scatter). Bottom left: the main metrics side by side (thesis Table
 main_results). Bottom right: the three paired bootstrap differences (thesis Table paired_differences).
 
 Everything is read from the comparison reports, nothing is recomputed except the scatter stats:
-  outputs/comparison_encoder_v3/{per_gene,summary,pairwise}.csv
-  baseline = outputs/baseline_clinical_1794489420/tcga_pca, transformer_v3 = outputs/run_1796278656,
-  lowrank_fmcib = outputs/run_1794508104
-  The FMCIB shuffled-imaging control is from outputs/comparison_ctfm/pairwise.csv (fmcib_shuf - fmcib;
-  its fmcib row is the same run, identical metrics).
+  outputs/comparison_preop/slides/{per_gene,summary,pairwise}.csv
+  baseline = outputs/baseline_preop_demo_semantic_1797081580/gse_pca,
+  tv3_preop_2stage = outputs/run_1797079795 (shuffled-imaging twin outputs/run_1797107682,
+  sweep_configs/preop/transformer_v3_preop_two_stage_shuffled.yaml),
+  lowrank_fmcib = outputs/run_1797076356 (shuffled-imaging twin outputs/run_1797076499)
+  The three models' metrics and pairwise CIs equal the thesis report
+  outputs/comparison_preop/two_stage_vs_semantic_offset (same runs, same bootstrap seed).
 
     uv run python -m scripts.figures.results_three_models_slide
 
@@ -28,11 +30,11 @@ from matplotlib.patches import Rectangle
 from scripts.figures.style import COLOR, MARGIN_X, MONO, SIZE, new_slide, pct, rnd, save, section_heading, \
     signed, slide_title
 
-CMP = Path("outputs/comparison_encoder_v3")
-CTFM = Path("outputs/comparison_ctfm")
-BASE, TRANS, LOWR, SHUF = "baseline", "transformer_v3", "lowrank_fmcib", "transformer_v3_shuffled"
+CMP = Path("outputs/comparison_preop/slides")
+BASE, TRANS, LOWR = "baseline", "tv3_preop_2stage", "lowrank_fmcib"
+SHUF = {TRANS: "tv3_preop_2stage_shuffled", LOWR: "lowrank_fmcib_shuffled"}  # imaging shuffled across patients
 
-NAME = {BASE: "Clinical baseline", TRANS: "Transformer", LOWR: "FMCIB low rank"}
+NAME = {BASE: "Baseline", TRANS: "Transformer", LOWR: "FMCIB low rank"}
 SHORT = {BASE: "baseline", TRANS: "Transformer", LOWR: "FMCIB"}
 MCOLOR = {BASE: COLOR["m_baseline"], TRANS: COLOR["m_transformer"], LOWR: COLOR["m_lowrank"]}
 
@@ -61,7 +63,7 @@ def scatter(fig, ax, per_gene, mx, my, lim):
     ax.tick_params(labelsize=SIZE["tick"], colors=COLOR["text2"], length=2, pad=1.5)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
-    leg = ax.legend(title="Significant in", frameon=False, loc="lower right", bbox_to_anchor=(1.02, -0.02),
+    leg = ax.legend(title="Significant in", frameon=False, loc="lower right", bbox_to_anchor=(1.16, -0.02),
                     fontsize=SIZE["tick"], title_fontsize=SIZE["tick"], alignment="left",
                     handletextpad=0.1, markerscale=2.2, labelspacing=0.2, borderaxespad=0.2)
     leg.get_title().set_color(COLOR["text2"])
@@ -72,7 +74,7 @@ def scatter(fig, ax, per_gene, mx, my, lim):
             f"median Δr {signed(delta.median())}\n"
             f"above diagonal {(delta > 0).mean():.0%}\n"
             f"r between models {corr:.2f}",
-            transform=ax.transAxes, va="top", fontsize=SIZE["tick"], color=COLOR["text"], linespacing=1.4)
+            transform=ax.transAxes, va="top", fontsize=SIZE["tick"], color=COLOR["text"], linespacing=1.3)
 
 
 def main():
@@ -84,22 +86,23 @@ def main():
     per_gene = pd.read_csv(CMP / "per_gene.csv")
     summary = pd.read_csv(CMP / "summary.csv").set_index("model")
     pairwise = pd.read_csv(CMP / "pairwise.csv").set_index("comparison")
-    shuf = {TRANS: pairwise.loc[f"{SHUF} - {TRANS}"].delta_mean_r,
-            LOWR: pd.read_csv(CTFM / "pairwise.csv").set_index("comparison").loc["fmcib_shuf - fmcib"].delta_mean_r}
+    shuf = {m: pairwise.loc[f"{SHUF[m]} - {m}"].delta_mean_r for m in (TRANS, LOWR)}
     models = [BASE, TRANS, LOWR]
     s = {m: summary.loc[m] for m in models}
 
     fig = new_slide()
     top = slide_title(fig, "Results: All Three Models",
                       "2,000 HVGs per fold · 1,765 genes selected in all 5 folds · "
-                      "pooled out-of-fold, n = 117 patients",
+                      "pre-operative inputs · pooled out-of-fold, n = 117 patients",
                       show=not args.no_title)
     L0, R1 = MARGIN_X, 1 - MARGIN_X
 
     # ---------- three scatters ----------
     section_heading(fig, L0, R1, top - 0.005, "Per-gene correlation, gene by gene", COLOR["rna"])
     r_all = np.concatenate([per_gene[f"{m}_r"] for m in models])
-    lim = [np.floor((r_all.min() - 0.05) * 10) / 10, np.ceil((r_all.max() + 0.05) * 10) / 10]
+    # extra room above and below the data, so the stats text (top left) and the legend (bottom right)
+    # never cover a gene
+    lim = [np.floor((r_all.min() - 0.25) * 10) / 10, np.ceil((r_all.max() + 0.25) * 10) / 10]
     pairs = [(BASE, TRANS), (BASE, LOWR), (TRANS, LOWR)]
     ax_h = 0.31
     ax_w = ax_h * fig.get_figheight() / fig.get_figwidth()  # square axes
@@ -126,8 +129,8 @@ def main():
         ("Significant genes", [f"{int(s[m].n_significant)} ({pct(s[m].frac_significant)})" for m in models]),
         ("Genes with r > 0.5", [f"{pct(s[m].frac_r_gt_05)}" for m in models]),
         ("CT shuffled: Δr", ["—", signed(shuf[TRANS]), signed(shuf[LOWR])]),
-        ("Inputs", ["clinical", "CT + clinical", "CT + clinical"]),
-        ("Parameters", ["20 ridge maps", "6.9M", "48k"]),
+        ("Inputs", ["demo + sem. CT", "+ PyRad + CT patch", "+ PyRad + FMCIB"]),
+        ("Parameters", ["20 ridge maps", "6.8M", "44k"]),
     ]
     best = {i: int(np.argmax([float(v.split()[0].rstrip("%")) for v in vals])) for i, (_, vals) in enumerate(rows[:5])}
     y -= 0.04
@@ -165,7 +168,8 @@ def main():
 
     fig.text(L0, 0.035, "Each dot is a gene; above the dashed line = predicted better by the model on the y axis. "
              "Significant: permutation test, Holm–Šidák, α = 0.05.\n"
-             "Δr: paired patient bootstrap, 2,000 resamples. Bold = best value / CI excludes 0.",
+             "Δr: paired patient bootstrap, 2,000 resamples. Bold = best value / CI excludes 0. "
+             "demo = age, sex, smoking; sem. CT = radiologists' semantic CT features; PyRad = PyRadiomics.",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="center", linespacing=1.3)
 
     save(fig, args.out)

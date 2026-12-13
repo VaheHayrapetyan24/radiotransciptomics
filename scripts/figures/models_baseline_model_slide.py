@@ -1,8 +1,9 @@
 """
-Slide figure: Models: Clinical Baseline, step 2. The model diagram and how it works.
+Slide figure: Models: Low-rank Baseline, step 2. The model diagram and how it works.
 
-Redrawn from paper/figures/baseline.tex (scripts/baseline.py model "tcga_pca",
-utils/residual.py LowRankRidge): 14 clinical features -> one ridge regression per TCGA axis
+Redrawn from paper/figures/baseline_preop.tex (scripts/baseline.py model "gse_pca",
+utils/residual.py LowRankRidge): 57 pre-operative features (5 demographics + 52 semantic CT) -> one
+ridge regression per gene axis
 (penalty by leave-one-out) -> 20 axis scores -> x W^T -> predicted expression of all genes.
 W comes from step 1 (models_baseline_axes_slide) and is fixed. No results on this slide.
 
@@ -42,8 +43,8 @@ def main():
     args = ap.parse_args()
 
     fig = new_slide()
-    top = slide_title(fig, "Models: Clinical Baseline",
-                      "Step 2: predict a patient's position on the 20 axes from clinical features",
+    top = slide_title(fig, "Models: Low-rank Baseline",
+                      "Step 2: predict a patient's position on the 20 axes from demographics and semantic CT",
                       show=not args.no_title, underline=COLOR["m_baseline"])
     L0, R1 = MARGIN_X, 1 - MARGIN_X
     section_heading(fig, L0, R1, top - 0.005, "Model", COLOR["clinical"])
@@ -52,8 +53,8 @@ def main():
     h, y = 0.2, top - 0.28
     cy = y + h / 2
     xs = {"x": (L0, 0.2), "ridge": (0.27, 0.215), "s": (0.535, 0.12), "y": (0.76, 0.21)}
-    box(fig, *xs["x"][:1], y, xs["x"][1], h, "Clinical features x",
-        "14 per patient:\nage, sex, smoking\nhistology, invasion, % ground glass\nEGFR / KRAS / ALK status", GREY)
+    box(fig, *xs["x"][:1], y, xs["x"][1], h, "Features x",
+        "57 per patient, all pre-operative:\n5 demographics: age, sex, smoking\n52 semantic CT, read by radiologists:\nnodule, location, findings, emphysema", GREY)
     box(fig, xs["ridge"][0], y, xs["ridge"][1], h, "Ridge regression per axis",
         "20 separate linear models\n" r"$ŝ_j = \beta_j^{\top} x + b_j$" "\npenalty chosen by leave-one-out\non the training patients",
         DARK, fill=COLOR["track"], lw=1.6)
@@ -70,10 +71,10 @@ def main():
     arrow(fig, (xs["s"][0] + xs["s"][1], cy), (mx - rx, cy))
     arrow(fig, (mx + rx, cy), (xs["y"][0], cy))
 
-    # ---------- diagram, row 2: fixed TCGA axes ----------
+    # ---------- diagram, row 2: fixed gene axes ----------
     wy, wh = y - 0.2, 0.13
     wx, ww = 0.535, 0.12
-    box(fig, wx, wy, ww, wh, "TCGA axes W", "20 × G, fixed\n(from step 1)", COLOR["rna"], lw=1.6)
+    box(fig, wx, wy, ww, wh, "Gene axes W", "20 × G, fixed\n(from step 1)", COLOR["rna"], lw=1.6)
     arrow(fig, (wx + ww, wy + wh / 2), (mx, cy - ry), connection="angle,angleA=0,angleB=90,rad=0")
     fig.text(mx + 0.008, wy + wh / 2 + 0.03, r"$W^{\top}$", fontsize=SIZE["caption"], color=COLOR["text2"])
 
@@ -81,7 +82,7 @@ def main():
     lx, ly = 0.76, wy + 0.085
     for i, (ec, fc, lw, lab) in enumerate([(GREY, "white", 1.2, "input / output"),
                                             (DARK, COLOR["track"], 1.6, "trained on GSE103584"),
-                                            (COLOR["rna"], "white", 1.6, "fixed, from TCGA")]):
+                                            (COLOR["rna"], "white", 1.6, "fixed, PCA of the training\nexpression (step 1)")]):
         yy = ly - i * 0.04
         fig.add_artist(FancyBboxPatch((lx, yy - 0.012), 0.025, 0.024, boxstyle="round,pad=0,rounding_size=0.004",
                                       fc=fc, ec=ec, lw=lw, transform=fig.transFigure, mutation_aspect=ASPECT))
@@ -92,11 +93,11 @@ def main():
     section_heading(fig, L0, R1, hy, "How it works", COLOR["clinical"])
     items = [
         ("Not gene by gene.",
-         "The model predicts 20 axis scores and maps them back to every gene through the fixed TCGA axes."),
+         "The model predicts 20 axis scores and maps them back to every gene through the fixed gene axes."),
         ("Very few parameters.",
-         "Only 20 × (14 + 1) = 300 weights are learned, from about 94 training patients per fold."),
+         "Only 20 × (57 + 1) = 1,160 weights are learned, from about 94 training patients per fold."),
         ("A known method.",
-         "Reduced-rank regression with the gene axes chosen in advance from an external cohort, i.e. the linear part\n"
+         "Reduced-rank regression with the gene axes chosen in advance by PCA, i.e. the linear part\n"
          "of the metagene approach of Gevaert et al. 2012 and Zhou et al. 2018."),
     ]
     yy = hy - 0.05

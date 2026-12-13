@@ -1,0 +1,46 @@
+% Transformer with TCGA-pretrained gene decoder, pre-operative inputs, two-stage training (coordinates in mm)
+\begin{tikzpicture}[x=1mm, y=1mm]
+  % inputs
+  \node[data, text width=24mm] (clin) at (-45,0) {Demographics\\ group (1)};
+  \node[data, text width=24mm] (sem)  at (-17,0) {Semantic CT\\ groups (4)};
+  \node[data, text width=24mm] (rad)  at (11,0)  {PyRadiomics\\ groups (6)};
+  \node[data, text width=24mm] (ct)   at (45,0)  {CT + mask\\ \scriptsize $2\times64^3$ patch};
+
+  \node[train, text width=80mm] (tok) at (-17,-16) {Tokenizer: one MLP per group (Fig.~\figpanel{fig:tokenizer_architecture}{b})\\ \scriptsize + learned positional embedding};
+  \node[frozen, text width=24mm] (cnn) at (45,-16) {3D ResNet encoder\\ \scriptsize rotation-pretrained\\ (Fig.~\ref{fig:resnet_architecture})};
+
+  \node[data, text width=94mm] (tokens) at (0,-32) {12 tokens $\in\mathbb{R}^{256}$: 11 feature groups + 1 image token};
+  \node[train, text width=70mm] (enc)    at (0,-44) {Transformer encoder layer\\ \scriptsize 2 heads, $d_{\text{model}}=256$, feed-forward 512, GELU};
+  \node[train, text width=70mm] (bridge) at (0,-57) {Latent bridge\\ \scriptsize $K=8$ learned queries cross-attend to the 12 tokens};
+  \node[data, text width=40mm]  (lat)    at (0,-70) {Latents $\hat z\in\mathbb{R}^{8\times256}$};
+  \node[frozen, text width=70mm] (dec)   at (0,-86) {Gene decoder layer, TCGA-pretrained (Fig.~\figpanel{fig:gene_decoder_architecture}{a})\\ \scriptsize each gene query cross-attends to the latents};
+  \node[frozen, text width=70mm] (head)  at (0,-99) {Output head, shared by all genes (Fig.~\figpanel{fig:gene_decoder_architecture}{a})\\ \scriptsize Linear $\rightarrow$ GELU $\rightarrow$ Dropout $\rightarrow$ Linear};
+  \node[data, text width=40mm]  (y)      at (0,-112) {Expression $\hat y\in\mathbb{R}^{2000}$};
+
+  % gene queries (left)
+  \node[train, text width=28mm] (queries) at (-68,-86) {Gene queries\\ \scriptsize $G=2{,}000$, copied from\\ TCGA by gene symbol;\\ trained in stage 2 only};
+
+  % alignment branch (right)
+  \node[data, text width=28mm]  (ytrain) at (60,-44) {Measured expression\\ \scriptsize training patients only};
+  \node[frozen, text width=28mm] (rnaenc) at (60,-57) {RNA encoder\\ \scriptsize TCGA-pretrained};
+  \node[loss, text width=28mm]  (align)  at (60,-70) {Stage 1 loss: alignment\\ \scriptsize $\lVert\hat z - z\rVert^2$};
+  \node[loss, text width=28mm]  (lexp)   at (60,-112) {Stage 2 loss: expression\\ \scriptsize MSE + PCS + PCG};
+
+  \draw[arr] (clin.south) -- (clin.south |- tok.north);
+  \draw[arr] (sem.south) -- (sem.south |- tok.north);
+  \draw[arr] (rad.south) -- (rad.south |- tok.north);
+  \draw[arr] (ct) -- (cnn);
+  \draw[arr] (tok.south) -- (tok.south |- tokens.north);
+  \draw[arr] (cnn.south) -- (cnn.south |- tokens.north);
+  \draw[arr] (tokens) -- (enc);
+  \draw[arr] (enc) -- (bridge);
+  \draw[arr] (bridge) -- (lat);
+  \draw[arr] (lat) -- node[right, dim] {keys, values} (dec);
+  \draw[arr] (queries) -- node[above, dim, pos=0.45] {queries} (dec);
+  \draw[arr] (dec) -- (head);
+  \draw[arr] (head) -- (y);
+  \draw[arr] (ytrain) -- (rnaenc);
+  \draw[darr] (rnaenc) -- node[right, dim] {target $z$} (align);
+  \draw[darr] (lat) -- (align);
+  \draw[darr] (y) -- (lexp);
+\end{tikzpicture}

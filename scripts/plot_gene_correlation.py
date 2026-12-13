@@ -77,12 +77,17 @@ def scatter_panel(ax, df, x, y, labels, colours, lim, fs=None, title=None, legen
 
     delta = ry - rx
     median_delta = f"{delta.median():+.3f}".replace("-", "\u2212")  # typographic minus
-    ax.text(0.03, 0.97,
-            f"median Δ$r$ {median_delta}\n"
-            f"above diagonal {(delta > 0).mean():.0%}\n"
-            f"$r$ between models {np.corrcoef(rx, ry)[0, 1]:.2f}",
-            transform=ax.transAxes, va="top", fontsize=fs["stats"], color=INK,
-            bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.5}, zorder=5)
+    stats = (f"median Δ$r$ {median_delta}\n"
+             f"above diagonal {(delta > 0).mean():.0%}\n"
+             f"$r$ between models {np.corrcoef(rx, ry)[0, 1]:.2f}")
+    if legend_outside:
+        # beside the axes, above the legend: inside, it would hide the well-predicted genes
+        # (top right of the diagonal) whenever they reach the top-left corner
+        ax.text(1.02, 1.0, stats, transform=ax.transAxes, va="top", ha="left",
+                fontsize=fs["stats"], color=INK)
+    else:
+        ax.text(0.03, 0.97, stats, transform=ax.transAxes, va="top", fontsize=fs["stats"], color=INK,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.5}, zorder=5)
     # outside: to the right of the axes, bottom-aligned (compact figures where it would cover points)
     where = {"loc": "lower left", "bbox_to_anchor": (1.02, 0)} if legend_outside else {"loc": "lower right"}
     ax.legend(title="Holm-significant in", frameon=False, **where, alignment="left",
@@ -241,7 +246,7 @@ def combined_figure(df, panels, labels, colours, lim, out, page_w, page_h, top):
         fig = plt.figure(figsize=(page_w, page_h))
         cell_w, cell_h = page_w / 2, page_h / 2
         left_pad, bottom_pad, top_pad = 0.52, 0.4, 0.3      # inches: y label, x label, title
-        legend_w = 0.92                                     # legend beside the axes, never over points
+        legend_w = 1.08                                     # legend beside the axes, never over points
         side = min(cell_w - left_pad - legend_w, cell_h - bottom_pad - top_pad)
         legend_outside = True
 

@@ -2,8 +2,9 @@
 Slide figure: the public datasets used besides the main one (NSCLC Radiogenomics / GSE103584).
 
 Left: the two CT collections used for self-supervised pretraining of the CNN image encoder
-(LIDC-IDRI, NSCLC-Radiomics). Right: TCGA lung RNA-seq (LUAD + LUSC), used for the 20 fixed
-expression axes and for pretraining the gene decoder.
+(LIDC-IDRI, NSCLC-Radiomics). Right: TCGA lung RNA-seq (LUAD + LUSC), used for pretraining the
+gene decoder and, as an alternative, for the 20 expression axes (the final models use the training
+patients' own axes, which predicted better).
 
 Counts are read from disk where cheap and fall back to the thesis numbers otherwise:
 - data/ssl_ct_idri_64/: one .npy per pretraining patch (LIDC-IDRI-*, LUNG1-*)
@@ -102,13 +103,14 @@ def main():
           ("Genes", f"{c['tcga_genes']:,} after mapping IDs to gene symbols"),
           ("Matched to\nGSE103584", "back to linear FPKM, values below GSE's detection\n"
                                     "limit → 0, log10(x+1), z-scored within TCGA"),
-          ("Why", "≈ 9× the main cohort: enough tumors to learn\nhow genes vary together")],
+          ("Why", "≈ 9× the main cohort: enough tumors to learn\nhow genes vary together, for pretraining")],
          COLOR["rna"], value_x=0.105)
     y = top - 0.585
     fig.text(R0, y, "USED FOR", fontsize=SIZE["group"], weight="bold", color=COLOR["text2"], va="top")
     uses = [
-        ("20 expression axes", "PCA of TCGA → fixed axes for the clinical baseline and low-rank FMCIB model"),
-        ("Gene decoder pretraining", ""),
+        ("Gene decoder pretraining", "masked-expression autoencoder for the Transformer"),
+        ("Alternative gene axes", "PCA of TCGA, tested against the training patients' own axes:\n"
+                                  "worse (mean r 0.160 vs 0.170), so not used in the final models"),
     ]
     yy = y - 0.04
     for head, body in uses:

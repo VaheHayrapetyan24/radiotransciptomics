@@ -1,7 +1,8 @@
 """
-Slide figure: Models: Transformer, the full model diagram. Redrawn from paper/figures/transformer.tex
+Slide figure: Models: Transformer, the full model diagram. Redrawn from paper/figures/transformer_preop.tex
 (thesis section "Transformer with pretrained image encoder and gene decoder"), laid out left to right
-to fit 16:9. No results on this slide.
+to fit 16:9 (pre-operative inputs: demographics, semantic CT, PyRadiomics, CT patch;
+sweep_configs/preop/transformer_v3_preop_two_stage.yaml). No results on this slide.
 
     uv run python -m scripts.figures.models_transformer_diagram_slide
 
@@ -43,7 +44,7 @@ def main():
     # ---------- inputs ----------
     ih = 0.085
     rows = {"clin": 0.685, "sem": 0.575, "rad": 0.465, "ct": 0.3}  # lower edges
-    b(fig, (*cA, rows["clin"], rows["clin"] + ih), "Clinical", "3 feature groups", "clinical")
+    b(fig, (*cA, rows["clin"], rows["clin"] + ih), "Demographics", "1 feature group", "clinical")
     b(fig, (*cA, rows["sem"], rows["sem"] + ih), "Semantic CT", "4 feature groups")
     b(fig, (*cA, rows["rad"], rows["rad"] + ih), "PyRadiomics", "6 feature groups")
     b(fig, (*cA, rows["ct"], rows["ct"] + ih), "CT + mask", "2 × 64³ patch", "ct")
@@ -60,7 +61,7 @@ def main():
 
     # ---------- tokens ----------
     tokens = (*cC, rows["ct"], rows["clin"] + ih)
-    b(fig, tokens, "14 tokens", "13 groups\n+ 1 image\n\n256 numbers\neach")
+    b(fig, tokens, "12 tokens", "11 groups\n+ 1 image\n\n256 numbers\neach")
     arrow(fig, (cB[1], (tok[2] + tok[3]) / 2), (cC[0], (tok[2] + tok[3]) / 2))
     arrow(fig, (cB[1], rows["ct"] + ih / 2), (cC[0], rows["ct"] + ih / 2))
 
@@ -69,7 +70,7 @@ def main():
     my0 = 0.475
     cy = my0 + mh / 2
     b(fig, (*cD, my0, my0 + mh), "Transformer encoder", "1 layer, 2 heads\nd = 256, feed-forward 512", "trained")
-    b(fig, (*cE, my0, my0 + mh), "Latent bridge", "K = 8 learned queries\nattend to the 14 tokens", "trained")
+    b(fig, (*cE, my0, my0 + mh), "Latent bridge", "K = 8 learned queries\nattend to the 12 tokens", "trained")
     b(fig, (*cF, my0, my0 + mh), "Latents ẑ", "8 × 256")
     arrow(fig, (cC[1], cy), (cD[0], cy))
     arrow(fig, (cD[1], cy), (cE[0], cy))
@@ -79,7 +80,7 @@ def main():
     ah, ay0 = 0.1, 0.675
     b(fig, (*cD, ay0, ay0 + ah), "Measured expression", "training patients only")
     b(fig, (*cE, ay0, ay0 + ah), "RNA encoder", "TCGA-pretrained,\ngives the target z", "frozen_rna")
-    b(fig, (*cF, ay0, ay0 + ah), "Alignment loss", r"$\Vert ẑ - z \Vert^2$", "loss")
+    b(fig, (*cF, ay0, ay0 + ah), "Alignment loss", r"$\Vert ẑ - z \Vert^2$" "\nstage 1", "loss")
     acy = ay0 + ah / 2
     arrow(fig, (cD[1], acy), (cE[0], acy))
     arrow(fig, (cE[1], acy), (cF[0], acy), dashed=True)
@@ -96,14 +97,16 @@ def main():
     oh, oy0 = 0.1, 0.14
     b(fig, (*cF, oy0, oy0 + oh), "Output head", "one value per gene", "frozen_rna")
     b(fig, (*cE, oy0, oy0 + oh), "Expression ŷ", "2,000 genes")
-    b(fig, (*cD, oy0, oy0 + oh), "Expression loss", "MSE + PCS + PCG\n+ alignment loss", "loss")
+    b(fig, (*cD, oy0, oy0 + oh), "Expression loss", "MSE + PCS + PCG\nstage 2", "loss")
     ocy = oy0 + oh / 2
     arrow(fig, (fx, dy0), (fx, oy0 + oh))
     arrow(fig, (cF[0], ocy), (cE[1], ocy))
     arrow(fig, (cE[0], ocy), (cD[1], ocy), dashed=True)
 
     # ---------- legend ----------
-    fig.text(MARGIN_X, 0.23, "Two paths into the tokens: 13 tabular feature\ngroups and the CT patch.\n6.9M parameters in total.",
+    fig.text(MARGIN_X, 0.23, "Two paths into the tokens: 11 tabular feature\ngroups and the CT patch. 6.8M parameters.\n"
+             "Stage 1 (alignment loss): tokenizer, encoder, bridge.\n"
+             "Stage 2 (expression loss): gene queries only.",
              fontsize=SIZE["caption"], color=COLOR["text2"], va="top", linespacing=1.35)
     legend(fig, MARGIN_X, 0.07, ["data", "trained", "frozen_ct", "frozen_rna", "loss"], gap=0.19)
 

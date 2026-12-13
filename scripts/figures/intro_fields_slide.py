@@ -75,7 +75,7 @@ def main():
     double_arrow(fig, lx + sw + 0.008, mx0 - 0.008, ay)
     double_arrow(fig, mx1 + 0.008, rx - 0.008, ay)
 
-    fig.text(MARGIN_X, 0.165, "Goal: predict the tumor's gene expression from data that every patient already has: CT and clinical information.",
+    fig.text(MARGIN_X, 0.165, "Goal: predict the tumor's gene expression from data every patient has before surgery: CT, age, sex and smoking.",
              fontsize=LEAD, va="center")
 
     sources(fig, "Sources: Lambin et al. 2012, Eur J Cancer  ·  Wang et al. 2009, Nat Rev Genet  ·  "

@@ -13,6 +13,14 @@ output folder.
 
     uv run python -m scripts.ablation_tables
 Writes outputs/comparison_ablation/{*.csv, *.tex, ablation_gain.pdf}.
+
+--preset preop: the same tables with the tissue-derived groups (clinical_pathology,
+clinical_genomics) off. The offset/baseline is gse_pca on demographics + semantic CT, the
+k sweep is relative to GSE-train axes at k = 20, and a fifth table compares offset choices.
+Runs from sweep_configs/ablation_preop/run_all.sh plus the final low-rank model.
+
+    uv run python -m scripts.ablation_tables --preset preop
+Writes outputs/comparison_ablation_preop/.
 """
 
 from __future__ import annotations
@@ -47,6 +55,50 @@ MIXERS = [("transformer", "Attention (1 encoder layer, final)"),
           ("none", "Mean pooling (no attention)"),
           ("mlp", "MLP on concatenated features")]
 
+# ── preset preop: tissue-derived groups off ───────────────────────────────────
+PREOP_FINAL = ("run_1797076356", "run_1797076499")  # final low-rank FMCIB model / shuffled
+
+# baseline runs (scripts/baseline.py, k = 20) by input groups
+PREOP_BASELINE_INPUTS = {
+    "Demographics": "baseline_demographics_1797075635",
+    "Semantic CT": "baseline_tokenizer-no_clinical_pathology-no_clinical_genomics-no_radiomics_firstorder"
+                   "-no_radiomics_glcm-no_radiomics_glrlm-no_radiomics_glszm-no_radiomics_ngtdm"
+                   "-no_radiomics_shape-no_clinical_demographics_1797075570",
+    "PyRadiomics": "baseline_tokenizer-no_clinical_pathology-no_clinical_genomics-no_nodule_location"
+                   "-no_nodule_morphology-no_associated_findings-no_internal_emphysema"
+                   "-no_clinical_demographics_1797075588",
+    "Demographics + semantic CT": "baseline_preop_demo_semantic_1797081580",
+    "Demographics + PyRadiomics": "baseline_tokenizer-no_clinical_pathology-no_clinical_genomics"
+                                  "-no_nodule_location-no_nodule_morphology-no_associated_findings"
+                                  "-no_internal_emphysema_1797075598",
+    "Semantic CT + PyRadiomics": "baseline_tokenizer-no_clinical_pathology-no_clinical_genomics"
+                                 "-no_clinical_demographics_1797075609",
+    "Demographics + semantic CT + PyRadiomics":
+        "baseline_tokenizer-no_clinical_pathology-no_clinical_genomics_1797075201",
+}
+
+# ladder: (step, change, log label); s4 is the final model
+PREOP_LADDER = [
+    ("s0", "Transformer + gene decoder on the residual (alignment loss on)", "s0_align_on"),
+    ("s1a", "Alignment loss off", "s1a_align_off"),
+    ("s1b", "+ learned residual gate", "s1b_gate"),
+    ("s2", "Gene decoder $\\rightarrow$ low-rank head (from s1a)", "s2_lowrank"),
+    ("s3", "Smaller model ($d$ 256$\\rightarrow$64)$^\\dagger$", "s3_lowrank_small"),
+    ("s4", "$64^3$ CNN patch $\\rightarrow$ FMCIB (final)", None),
+]
+
+# offset choice (sweep_configs/preop): (offset inputs, axes, real run, shuffled run)
+PREOP_OFFSETS = [
+    ("Demographics (network: semantic CT + PyRadiomics + FMCIB)", "TCGA", "run_1797071446", "run_1797071599"),
+    ("Demographics + semantic CT (network: PyRadiomics + FMCIB)", "TCGA", "run_1797075869", "run_1797076012"),
+    ("Demographics + semantic CT (network: PyRadiomics + FMCIB), final", "GSE-train", *PREOP_FINAL),
+]
+
+PRESETS = {
+    "original": {"log": "sweep_configs/ablation/run_all.log", "out": "outputs/comparison_ablation"},
+    "preop": {"log": "sweep_configs/ablation_preop/run_all.log", "out": "outputs/comparison_ablation_preop"},
+}
+
 
 def parse_log(path: Path) -> dict[str, str]:
     """'### label' followed by a line ending in the output folder → {label: folder name}."""
@@ -65,8 +117,9 @@ def residual_gain(run: str) -> dict:
     m = re.search(r"gain\s*:\s*([+-][\d.]+) \(95% CI ([+-][\d.]+) to ([+-][\d.]+)", text)
     imp = re.search(r"genes improved\s*:\s*([\d.]+)%", text)
     full = re.search(r"offset \+ network\s*:\s*([\d.]+)", text)
+    alone = re.search(r"offset alone\s*:\s*([\d.]+)", text)
     return {"gain": float(m[1]), "lo": float(m[2]), "hi": float(m[3]),
-            "improved": float(imp[1]), "r": float(full[1])}
+            "improved": float(imp[1]), "r": float(full[1]), "offset": float(alone[1])}
 
 
 def n_significant(run_dir: Path) -> int:
@@ -92,29 +145,42 @@ def to_latex(df: pd.DataFrame, path: Path, colfmt: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--log", default="sweep_configs/ablation/run_all.log")
-    parser.add_argument("--out", default="outputs/comparison_ablation")
+    parser.add_argument("--preset", default="original", choices=PRESETS,
+                        help="original: clinical offset (old paper); preop: tissue-derived groups off")
+    parser.add_argument("--log", default=None, help="run_all.log (default: the preset's)")
+    parser.add_argument("--out", default=None, help="output folder (default: the preset's)")
     args = parser.parse_args()
-    out = Path(args.out)
+    preop = args.preset == "preop"
+    out = Path(args.out or PRESETS[args.preset]["out"])
     out.mkdir(parents=True, exist_ok=True)
-    new = parse_log(Path(args.log))
+    new = parse_log(Path(args.log or PRESETS[args.preset]["log"]))
+    names = ["baseline_k", "baseline_inputs", "ladder", "mixer"]
 
-    # Table 1: k sweep
+    # Table 1: k sweep (Δ against the baseline's own axes at k = 20: TCGA, or GSE-train for preop)
     rows = []
     for k in (5, 10, 15, 20, 30, 40, 50):
         folder = new[f"k={k}"]
         t, g = baseline_row(folder, "tcga_pca"), baseline_row(folder, "gse_pca")
-        rows.append({"$k$": k, "TCGA mean $r$": t["r"], "TCGA median $r$": t["median"],
-                     "TCGA sig.": t["sig"], "GSE-train mean $r$": g["r"], "GSE-train sig.": g["sig"]})
+        tcga = {"TCGA mean $r$": t["r"], "TCGA median $r$": t["median"], "TCGA sig.": t["sig"]}
+        gse = {"GSE-train mean $r$": g["r"], "GSE-train median $r$": g["median"], "GSE-train sig.": g["sig"]}
+        if preop:
+            rows.append({"$k$": k, **gse, **tcga})
+        else:
+            gse.pop("GSE-train median $r$")
+            rows.append({"$k$": k, **tcga, **gse})
     k_df = pd.DataFrame(rows)
-    ref = k_df.loc[k_df["$k$"] == 20, "TCGA mean $r$"].item()
-    k_df.insert(2, "$\\Delta$ vs $k{=}20$", k_df["TCGA mean $r$"] - ref)
+    ref_col = "GSE-train mean $r$" if preop else "TCGA mean $r$"
+    ref = k_df.loc[k_df["$k$"] == 20, ref_col].item()
+    k_df.insert(2, "$\\Delta$ vs $k{=}20$", k_df[ref_col] - ref)
     k_df.to_csv(out / "baseline_k.csv", index=False)
-    to_latex(k_df.round(4), out / "baseline_k.tex", "@{}rcccccc@{}")
+    to_latex(k_df.round(4), out / "baseline_k.tex", "@{}r" + "c" * (k_df.shape[1] - 1) + "@{}")
 
     # Table 2: inputs × model
-    inputs = dict(BASELINE_INPUTS)
-    inputs["Semantic + radiomic"] = new["imaging"]
+    if preop:
+        inputs = dict(PREOP_BASELINE_INPUTS)
+    else:
+        inputs = dict(BASELINE_INPUTS)
+        inputs["Semantic + radiomic"] = new["imaging"]
     rows = []
     for name, folder in inputs.items():
         row = {"Inputs": name}
@@ -127,8 +193,13 @@ def main() -> None:
     to_latex(in_df, out / "baseline_inputs.tex", "@{}lccc@{}")
 
     # Table 3: ladder
+    if preop:
+        ladder = [(step, change, *((new[label], new[f"{label}_shuffled"]) if label else PREOP_FINAL))
+                  for step, change, label in PREOP_LADDER]
+    else:
+        ladder = LADDER
     rows, plot_rows = [], []
-    for step, change, real, shuf in LADDER:
+    for step, change, real, shuf in ladder:
         g, s = residual_gain(real), residual_gain(shuf)
         rows.append({"Step": step, "Change": change, "Mean $r$": f"{g['r']:.3f}",
                      "Sig.": n_significant(OUT / real), "Gain, real CT": fmt_gain(g),
@@ -141,7 +212,11 @@ def main() -> None:
     # Table 4: mixer
     rows, mix_plot = [], []
     for key, label in MIXERS:
-        real, shuf = new[f"mixer_{key}"], new[f"mixer_{key}_shuf"]
+        if preop:
+            real, shuf = PREOP_FINAL if key == "transformer" else (new[f"mixer_{key}"],
+                                                                   new[f"mixer_{key}_shuffled"])
+        else:
+            real, shuf = new[f"mixer_{key}"], new[f"mixer_{key}_shuf"]
         g, s = residual_gain(real), residual_gain(shuf)
         rows.append({"Mixer": label, "Mean $r$": f"{g['r']:.3f}", "Sig.": n_significant(OUT / real),
                      "Gain, real CT": fmt_gain(g), "Gain, shuffled CT": fmt_gain(s),
@@ -151,14 +226,28 @@ def main() -> None:
     mix_df.to_csv(out / "mixer.csv", index=False)
     to_latex(mix_df, out / "mixer.tex", "@{}lccccc@{}")
 
-    plot_gains(plot_rows, out / "ablation_gain.pdf")
-    for name in ("baseline_k", "baseline_inputs", "ladder", "mixer"):
+    # Table 5 (preop): offset choice; each gain is over its own offset
+    if preop:
+        rows = []
+        for offset, axes, real, shuf in PREOP_OFFSETS:
+            g, s = residual_gain(real), residual_gain(shuf)
+            rows.append({"Offset inputs": offset, "Axes": axes, "Offset $r$": f"{g['offset']:.3f}",
+                         "Mean $r$": f"{g['r']:.3f}", "Sig.": n_significant(OUT / real),
+                         "Gain, real CT": fmt_gain(g), "Gain, shuffled CT": fmt_gain(s)})
+        off_df = pd.DataFrame(rows)
+        off_df.to_csv(out / "offset.csv", index=False)
+        to_latex(off_df, out / "offset.tex", "@{}>{\\raggedright\\arraybackslash}p{0.3\\textwidth}cccccc@{}")
+        names.append("offset")
+
+    plot_gains(plot_rows, out / "ablation_gain.pdf",
+               "pre-op offset" if preop else "clinical baseline")
+    for name in names:
         print(f"\n== {name}\n" + pd.read_csv(out / f"{name}.csv").to_string(index=False))
     print(f"\n→ {out}")
 
 
-def plot_gains(rows: list, path: Path) -> None:
-    """Gain over the clinical offset with 95% CI per ladder step, real vs shuffled CT."""
+def plot_gains(rows: list, path: Path, reference: str = "clinical baseline") -> None:
+    """Gain over the offset with 95% CI per ladder step, real vs shuffled CT."""
     fig, ax = plt.subplots(figsize=(6.0, 3.0))
     y = range(len(rows))
     for offset, idx, color, label in ((-0.12, 1, "#2a6fdb", "Real CT"), (0.12, 2, "#9a9a9a", "Shuffled CT")):
@@ -170,7 +259,7 @@ def plot_gains(rows: list, path: Path) -> None:
     ax.axvline(0, color="black", lw=0.8)
     ax.set_yticks(list(y), [r[0] for r in rows])
     ax.invert_yaxis()
-    ax.set_xlabel("Gain in mean per-gene $r$ over the clinical baseline (95% CI)")
+    ax.set_xlabel(f"Gain in mean per-gene $r$ over the {reference} (95% CI)")
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(frameon=False, loc="lower left", fontsize=8)
     fig.tight_layout()
