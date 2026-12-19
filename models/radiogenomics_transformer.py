@@ -35,10 +35,12 @@ output is multiplied by a per-gene gate initialised to 0, so offset + network
 starts exactly at the clinical offset. With the low-rank head the score layer is
 zero-initialised in residual mode, which has the same effect.
 
-Mixer ablations (model.mixer, low-rank head only; default 'transformer'):
-  'none' : no encoder layer — token projections → mean over tokens → low-rank head
-           (same as model.num_encoder_layers: 0)
-  'mlp'  : no tokens — the enabled groups' feature columns, concatenated →
+Mixer ablations (model.mixer; default 'transformer'):
+  'none' : no encoder layer (same as model.num_encoder_layers: 0).
+           Low-rank head: token projections → mean over tokens → low-rank head.
+           Decoder head: the tokens [+ image token] go straight to the latent bridge
+           (or, without one, to the decoder as its memory).
+  'mlp'  : low-rank head only. No tokens — the enabled groups' feature columns, concatenated →
            Linear(F, model.mlp_hidden) → GELU → Dropout → Linear(·, d_model) → low-rank head
 """
 
@@ -78,6 +80,7 @@ class RadiogenomicsTransformer(nn.Module):
                                     (only with ``residual``)
     tokenizer_projection          : 'mlp' | 'linear' group projection of the tokenizer
     image_encoder_dim             : output width of the (pretrained) image encoder; None = d_model
+    bridge_feedforward            : keep the FFN block of the latent bridge (False: cross-attention only)
     """
 
     def __init__(
@@ -107,6 +110,7 @@ class RadiogenomicsTransformer(nn.Module):
         image_encoder_dim: int | None = None,
         mixer: str = "transformer",
         mlp_hidden: int = 256,
+        bridge_feedforward: bool = True,
     ):
         super().__init__()
         if head not in ("decoder", "lowrank"):
@@ -115,8 +119,12 @@ class RadiogenomicsTransformer(nn.Module):
             mixer = "none"
         if mixer not in ("transformer", "none", "mlp"):
             raise ValueError(f"model.mixer must be 'transformer', 'none' or 'mlp', got '{mixer}'")
-        if mixer != "transformer" and (head != "lowrank" or use_image_encoder):
-            raise ValueError("model.mixer 'none' / 'mlp' needs model.head: lowrank and no CNN image token")
+        # decoder head + mixer 'none': no encoder, the tokens go straight to the latent bridge
+        # (or the decoder); the low-rank head pools them instead, without an image token
+        if mixer == "mlp" and (head != "lowrank" or use_image_encoder):
+            raise ValueError("model.mixer 'mlp' needs model.head: lowrank and no CNN image token")
+        if mixer == "none" and head == "lowrank" and use_image_encoder:
+            raise ValueError("model.mixer 'none' with the low-rank head needs no CNN image token")
         self.mixer = mixer
         self.d_model = d_model
         self.head = head
@@ -204,7 +212,8 @@ class RadiogenomicsTransformer(nn.Module):
 
             # Optional bridge into the pretrained decoder's K-token latent space
             self.gene_decoder_state_path = gene_decoder_state_path
-            self.latent_bridge = (LatentBridge(d_model, nhead, n_latents, dim_feedforward, dropout)
+            self.latent_bridge = (LatentBridge(d_model, nhead, n_latents, dim_feedforward, dropout,
+                                               feedforward=bridge_feedforward)
                                   if n_latents > 0 else None)
             self.freeze_decoder = freeze_decoder and gene_decoder_state_path is not None
             if residual and residual_gate:
@@ -376,7 +385,7 @@ class RadiogenomicsTransformer(nn.Module):
         """
         if self.mixer == "mlp":       # ablation: no tokens
             return self._lowrank_output(self.mlp(ct_features[:, self.mlp_idx]), return_attention)
-        if self.mixer == "none":      # ablation: tokens without attention between them
+        if self.mixer == "none" and self.head == "lowrank":   # ablation: tokens without attention
             return self._lowrank_output(self.tokenizer(ct_features).mean(dim=1), return_attention)
 
         tokens = self.tokenizer(ct_features)                          # (B, T, d)
@@ -390,7 +399,7 @@ class RadiogenomicsTransformer(nn.Module):
             image_token = image_embedding.unsqueeze(1) + self.image_pos_emb
             tokens = torch.cat([tokens, image_token], dim=1)          # (B, T+1, d)
 
-        memory = self.encoder(tokens)
+        memory = self.encoder(tokens) if self.encoder is not None else tokens   # mixer 'none'
         if self.head == "lowrank":
             return self._lowrank_output(memory.mean(dim=1), return_attention)
 
@@ -458,4 +467,5 @@ def build_transformer_model(cfg: dict, feature_names: list[str], n_genes: int) -
         tokenizer_projection=cfg["tokenizer"].get("projection", "mlp"),
         mixer=model_cfg.get("mixer", "transformer"),
         mlp_hidden=int(model_cfg.get("mlp_hidden", 256)),
+        bridge_feedforward=bool(model_cfg.get("bridge_feedforward", True)),
     )

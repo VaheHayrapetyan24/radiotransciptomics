@@ -176,21 +176,24 @@ class LatentBridge(nn.Module):
     Perceiver-style read-out: K learned latent queries cross-attend to the CT
     memory (radiomic tokens [+ image token]) and become the decoder memory.
     Trained to land in the RNAEncoder latent space via the alignment loss.
+    feedforward=False drops the FFN block: cross-attention only (model.bridge_feedforward).
     """
 
     def __init__(self, d_model: int, nhead: int, n_latents: int = 8,
-                 dim_feedforward: int = 512, dropout: float = 0.1):
+                 dim_feedforward: int = 512, dropout: float = 0.1, feedforward: bool = True):
         super().__init__()
         self.latents = nn.Parameter(torch.zeros(1, n_latents, d_model))
         nn.init.trunc_normal_(self.latents, std=0.02)
         self.norm_q = nn.LayerNorm(d_model)
         self.norm_kv = nn.LayerNorm(d_model)
         self.cross_attn = nn.MultiheadAttention(d_model, nhead, dropout=dropout, batch_first=True)
-        self.norm_ff = nn.LayerNorm(d_model)
-        self.ff = nn.Sequential(
-            nn.Linear(d_model, dim_feedforward), nn.GELU(), nn.Dropout(dropout),
-            nn.Linear(dim_feedforward, d_model),
-        )
+        self.norm_ff = self.ff = None
+        if feedforward:
+            self.norm_ff = nn.LayerNorm(d_model)
+            self.ff = nn.Sequential(
+                nn.Linear(d_model, dim_feedforward), nn.GELU(), nn.Dropout(dropout),
+                nn.Linear(dim_feedforward, d_model),
+            )
         self.norm_out = nn.LayerNorm(d_model)
 
     def forward(self, memory: torch.Tensor, return_attention: bool = False):
@@ -201,7 +204,8 @@ class LatentBridge(nn.Module):
                                                  need_weights=return_attention,
                                                  average_attn_weights=True)
         latents = queries + attn_out
-        latents = latents + self.ff(self.norm_ff(latents))
+        if self.ff is not None:
+            latents = latents + self.ff(self.norm_ff(latents))
         return self.norm_out(latents), attn_weights
 
 

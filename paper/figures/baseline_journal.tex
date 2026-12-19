@@ -1,0 +1,20 @@
+% Journal copy (American spelling).% Low-rank baseline, pre-operative inputs (gse_pca on demographics + semantic CT)
+\begin{tikzpicture}[node distance=5mm and 6mm]
+  \node[data, text width=34mm] (x) {Pre-operative features $x$\\[1pt]\scriptsize age, sex, smoking,\\ 4 semantic CT groups};
+  \node[train, right=of x, text width=30mm] (ridge) {Ridge per axis\\[1pt]\scriptsize $\hat s_j=\beta_j^\top x+b_j$\\ $\alpha_j$ by leave-one-out};
+  \node[data, right=of ridge, text width=20mm] (s) {Scores\\ $\hat s\in\mathbb{R}^{20}$};
+  \node[op, right=of s] (mul) {$\times$};
+  \node[data, right=of mul, text width=26mm] (y) {Expression\\ $\hat y = W^\top\hat s\in\mathbb{R}^{G}$};
+
+  \node[data, below=9mm of x, text width=34mm] (gse) {GSE103584 expression\\ training patients of the fold};
+  \node[train, right=of gse, text width=30mm] (pca) {Standardized genes,\\ PCA, keep top 20};
+  \node[train, right=of pca, text width=20mm] (W) {Axes\\ $W\in\mathbb{R}^{20\times G}$};
+
+  \draw[arr] (x) -- (ridge);
+  \draw[arr] (ridge) -- (s);
+  \draw[arr] (s) -- (mul);
+  \draw[arr] (mul) -- (y);
+  \draw[arr] (gse) -- (pca);
+  \draw[arr] (pca) -- (W);
+  \draw[arr] (W) -| node[pos=0.75, right, dim] {$W^\top$} (mul);
+\end{tikzpicture}

@@ -345,6 +345,7 @@ training:
     pearson_weight: 0.1 # high weight to prevent profile collapse
     pearson_gene_weight: 0.5
     variance_weight: 0
+    r2_weight: 0 # 1 - mean per-gene R² across the batch; 0 = off
 
   early_stopping: # used only when data.val_frac > 0
     patience: 50

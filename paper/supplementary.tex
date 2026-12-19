@@ -1,0 +1,388 @@
+% Supplementary File 1 of journal.tex (EJRAI submission). Built from main_revised_clean.tex
+% by scratchpad/build_supp.py; the tables marked "from the thesis" are copied verbatim.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\input{figures/styles.tex}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage[labelfont=bf]{caption}
+
+\renewcommand{\thesection}{S\arabic{section}}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\theequation}{S\arabic{equation}}
+
+\title{Supplementary Material\\[4pt]\large Cross-Modality Radiotranscriptomic Translation via Transformer Architectures}
+\author{Vahe Hayrapetyan$^{1,*}$, Eleftherios Trivizakis$^{2}$\\[8pt]
+\small $^{1}$American University of Armenia, 40 Marshal Baghramyan Avenue, Yerevan 0019, Armenia\\
+\small $^{2}$Computational Biomedicine Laboratory (CBML),\\
+\small Foundation for Research and Technology -- Hellas (FORTH), Heraklion 70013, Greece\\[4pt]
+\small $^{*}$Corresponding author: \href{mailto:vahe_hayrapetyan@edu.aua.am}{vahe\_hayrapetyan@edu.aua.am}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This file is Supplementary File~1. Supplementary File~2 (spreadsheet) lists the per-gene results of the three models for all 1,765 evaluated genes. Figures, tables and sections without the prefix ``S'' refer to the main article.
+
+\tableofcontents
+
+%======================================================================
+\section{Model details}\label{s:models}
+
+All three models predict the standardized expression $Y \in \mathbb{R}^{n \times G}$ of the $G$ selected genes for $n$ patients. They are compared in Table~1 of the main article.
+
+\subsection{Low-rank baseline}\label{s:baseline}
+
+Tumor gene expression is strongly structured, so a few axes describe most of it. Within each fold, the expression of the training patients is standardized per gene, so each patient becomes a $G$-dimensional vector. The principal axes are found by principal component analysis (PCA) of these vectors, and the top $k = 20$ axes with the largest variance are kept. Each axis is a vector of $G$ weights, so the axes form $k$ orthonormal rows $W \in \mathbb{R}^{k \times G}$, each of which can be read as a metagene. Each patient's expression is summarized by its scores on these axes, $s = W y \in \mathbb{R}^{k}$. The axes are estimated again in each fold, from its training patients only.
+
+The axes can also be estimated on TCGA, which has 1,017 samples, about nine times more than the main dataset. For this, the TCGA expression of the fold's $G$ genes is standardized per gene and the same PCA is applied. With our inputs, the axes of the training patients performed better than the TCGA axes (mean per-gene $r$ 0.170 against 0.160, Table~\ref{tab:abl_k}), so they are used in the baseline. A possible reason is that the training patients' axes come from the same platform and cohort as the expression that is predicted, while TCGA was only partially harmonized with GSE103584.
+
+The baseline (Fig.~1 of the main article) predicts the scores from the features $x \in \mathbb{R}^{p}$ (the 5 demographic and 52 semantic CT features of Table~\ref{tab:feature_groups}) with one ridge regression per axis,
+\begin{equation}
+\hat{s}_j = \beta_j^\top x + b_j, \qquad j = 1, \dots, k,
+\end{equation}
+where each penalty is chosen by leave-one-out cross-validation on the training patients \cite{Pedregosa2011sklearn}. The scores are then mapped back to the genes,
+\begin{equation}
+\hat{y} = W^\top \hat{s}.
+\end{equation}
+This is reduced-rank regression \cite{Izenman1975rrr} in which the gene axes are fixed upfront by PCA instead of being fitted jointly with the regression, the linear part of the metagene approach of Gevaert et al.~\cite{Gevaert2012nsclc} and Zhou et al.~\cite{Zhou2018map}. We repeated the baseline with $k \in \{5, 10, 15, 20, 30, 40, 50\}$ (Table~\ref{tab:abl_k}). The mean per-gene $r$ changed by at most 0.003, so $k = 20$ was kept.
+
+We also fitted the same model with every combination of the three pre-operative input types (demographics, semantic CT and PyRadiomics), with axes from the training patients or from TCGA, and as a plain ridge regression onto all genes (Table~\ref{tab:abl_inputs}). Demographics and semantic CT with the training patients' axes performed best. Most of this comes from the semantic CT features, which alone reach a mean $r$ of 0.167, while demographics alone give 0.076. Adding the PyRadiomics features lowered the mean $r$ from 0.170 to 0.076, and they alone gave 0.061.
+
+\subsection{Transformer with pretrained image encoder and gene decoder}\label{s:transformer}
+
+The transformer model (Fig.~2 of the main article) is based on the encoder-decoder attention architecture of Vaswani et al.~\cite{Vaswani2017AttentionIA}. Its specifications are in Table~\ref{tab:model_specs}. The CT image encoder is pretrained by 3D rotation prediction on public CT collections, and the gene decoder is pretrained as a masked-expression autoencoder on TCGA (Section~\ref{s:pretraining}).
+
+\paragraph{Tokenizer.} Each feature group (Table~\ref{tab:feature_groups} and the six PyRadiomics classes) is projected into a $d_{\text{model}} = 256$ dimensional token by its own radiomic tokenizer (Fig.~\ref{fig:tokenizer_decoder}a), which is similar to the feature tokenizers for tabular data \cite{Gorishniy2021ft}. The tokenizer also adds a learned positional embedding to each token. The transformer sees the demographics group, the four semantic CT groups and the six PyRadiomics groups, so with the image token there are 12 tokens.
+
+\paragraph{Image token.} The $64^3$ CT patch and tumor mask are combined as two input channels and encoded by a 3D ResNet-style image encoder \cite{He2016resnet, 3dresnet} (Fig.~\ref{fig:resnet}) into one $d_{\text{model}}$ vector, which is appended to the feature tokens. The encoder is pretrained by 3D rotation prediction (Section~\ref{s:pretraining}) and kept frozen.
+
+\paragraph{Encoder.} One standard transformer encoder layer (2 heads, feed-forward width 512, GELU, dropout 0.15) encodes the tokens.
+
+\paragraph{Latent bridge.} The pretrained gene decoder expects a memory of $K = 8$ latent tokens. The latent bridge, inspired by the Perceiver \cite{Jaegle2021perceiver}, cross-attends to the output of the encoder with $K$ learned queries and outputs this memory.
+
+\paragraph{Gene decoder.} As in DETR \cite{Carion2020detr}, each gene has a learned query vector. The gene queries pass through one pre-LayerNorm transformer decoder layer (Fig.~\ref{fig:tokenizer_decoder}b). The queries first attend to each other through self-attention, then cross-attend to the latent memory, and then pass through a feed-forward block (width 512, GELU), with a residual connection around each of the three sub-blocks. After a final LayerNorm, an output head shared by all genes (Linear $256 \rightarrow 128$, GELU, dropout, Linear $128 \rightarrow 1$) turns each gene's output vector into its predicted expression. The decoder layer and the output head are pretrained on TCGA and frozen. The gene queries are also pretrained on TCGA, but stay trainable.
+
+\paragraph{Alignment loss.} The alignment loss trains the CT side to reproduce the latents of the pretrained RNA encoder, from which the pretrained decoder can predict expression. The frozen RNA encoder applied to the patient's measured expression gives a target $z \in \mathbb{R}^{K \times d_{\text{model}}}$ for the bridge output $\hat{z}$, and the loss is $\mathcal{L}_{\text{align}} = \lVert \hat{z} - z \rVert^2$. It is the only loss of the first training stage (Section~\ref{s:training}).
+
+With these settings the model has 6.8M parameters in total. Of these, 1.8M (the tokenizer, the encoder layer and the latent bridge) are trained in the first stage and 0.5M (the gene queries) in the second. The image encoder (3.6M) and the gene decoder layer and output head (0.8M) stay frozen.
+
+\begin{table}[!htbp]
+\centering
+\caption{Transformer with pretrained image encoder and gene decoder architecture specifications.}
+\label{tab:model_specs}
+\begin{tabular}{ll}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+Image encoder & 3D ResNet-style CNN, rotation-pretrained, frozen \\
+Input patch size & $64^3$, CT + mask \\
+Token projection & MLP per feature group \\
+Model dimension ($d_{\text{model}}$) & 256 \\
+Attention heads & 2 \\
+Encoder layers & 1 \\
+Latent bridge & $K = 8$ learned queries \\
+Decoder layers & 1 (TCGA-pretrained, frozen) \\
+Feed-forward dimension & 512 \\
+Activation function & GELU \\
+Dropout & 0.15 \\
+Positional encoding & Learned \\
+Decoder queries & 2,000 learnable gene queries \\
+Output dimension & 2,000 (highly variable genes) \\
+Training & two stages: alignment, then gene queries \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\textwidth}{!}{\input{figures/tokenizer_decoder_journal.tex}}
+\caption{(a) Radiomic tokenizer. Every feature group has its own MLP projection to $d_{\text{model}} = 256$. A learned embedding of the group index is added as positional encoding. The \textbf{Associated Findings} group is shown as an example. (b) The gene decoder: one pre-LayerNorm transformer decoder layer. The $G$ gene queries first attend to each other (self-attention), then to the $K=8$ latents (cross-attention), and then pass through a feed-forward block, each sub-block with a residual connection. A final LayerNorm and an output head shared by all genes turn each gene's vector into one expression value. All parts are pretrained on TCGA. In the transformer, all are frozen except the gene queries, which stay trainable. $G=2{,}000$ in the transformer, and a random 1,000 per step during pretraining.}
+\label{fig:tokenizer_decoder}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{0.85\textwidth}{!}{\input{figures/resnet.tex}}
+\caption{(a) The 3D ResNet-style image encoder, with tensor shapes (channels $\times$ spatial size) for a $64^3$ CT and mask patch pair. (b) The ResBlock3D block. The skip path uses a $1^3$ convolution because the number of channels changes. The encoder is pretrained by rotation prediction and frozen in the transformer.}
+\label{fig:resnet}
+\end{figure}
+
+\subsection{Pretraining}\label{s:pretraining}
+
+\paragraph{CT pretraining data.} Because the main dataset has few patients and CT scans, the image encoder was pretrained on two public CT collections with lung lesion segmentations: 875 CT scans and segmentation masks from LIDC-IDRI \cite{Armato2011lidc, lungidridataset}, which contains lesions of nonmalignant disease, primary lung cancer and metastatic disease, and 421 from NSCLC-Radiomics \cite{Aerts2014decoding, lung1dataset} (one of its 422 patients was excluded because its segmentation does not match the scan). In total, 1,296 CT and mask patches of size $64^3$ were extracted with the same method as for the main dataset. These collections have no expression data, so they were used for self-supervised pretraining only.
+
+\paragraph{Image encoder.} We used the 3D rotation pretext task of Taleb et al.~\cite{3d-self-supervised-methods}, which is based on Gidaris et al.~\cite{Gidaris2018rotation} (Fig.~\ref{fig:pretraining}a). Each CT volume is paired with its tumor mask, giving a two-channel input $x \in \mathbb{R}^{2 \times 64^3}$, and the same rotation is applied to both channels. One of 10 orientations is chosen uniformly at random: the identity, or a rotation by 90, 180 or 270 degrees in one of the three axis planes. The encoder $f_\theta$ (Fig.~\ref{fig:resnet}) embeds the rotated volume, and a classification head ($2 \times$ (Linear $\rightarrow$ ReLU $\rightarrow$ BatchNorm $\rightarrow$ Dropout), then a 10-way linear layer) predicts which rotation was applied, trained with cross-entropy. After pretraining the head is discarded and only $f_\theta$ is kept.
+
+A random 10\% of the patches (130) was held out for validation, and the encoder was trained on the remaining 1,166 patches (batch size 16, AdamW, learning rate $10^{-4}$, weight decay $10^{-4}$, cosine schedule over at most 2,000 epochs). Training stopped once the validation cross-entropy had not improved for 15 epochs, and the weights with the lowest validation cross-entropy (epoch 52) were kept. These weights identify the applied rotation in 81.3\% of the training patches (cross-entropy 0.55) and in 62.1\% of the validation patches (cross-entropy 1.06). Random guessing among the 10 rotations would give 10\% accuracy and a cross-entropy of $\ln 10 = 2.30$.
+
+\paragraph{Gene decoder.} TCGA includes RNA-seq for 1,017 lung tumors without CT. We pretrained the gene side of the transformer on these tumors as a masked-expression autoencoder \cite{He2022mae} (Fig.~\ref{fig:pretraining}b). The gene vocabulary is the 4,000 most variable TCGA genes that pass the detection filter and also appear in GSE103584. For each tumor, 50\% of the genes are masked. The RNA encoder receives the masked expression and the mask, $[x \odot m,\ m]$, and compresses them into $K = 8$ latent tokens. The gene decoder (Section~\ref{s:transformer}) reconstructs expression from these tokens, and the loss is the mean squared error on the masked genes only. Each step decodes a random subset of 1,000 vocabulary genes. The decoder has no gene position encoding, so any subset is valid. Training ran for 300 epochs (batch size 32, AdamW, learning rate $3\times10^{-4}$, weight decay $10^{-4}$), with 10\% of the tumors held out for monitoring only. With fixed masks at the same 50\% ratio, the final model reconstructs the masked genes with $R^2 = 0.599$ (mean per-gene $r = 0.783$) on the 915 training tumors and $R^2 = 0.546$ ($r = 0.746$) on the 102 held-out tumors.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{0.85\textwidth}{!}{\input{figures/pretraining.tex}}\\[4pt]
+\resizebox{0.7\textwidth}{!}{
+    \begin{tikzpicture}
+    \node[data, minimum height=4mm, minimum width=6mm] (l1) {};
+    \node[right=1mm of l1, font=\scriptsize] (t1) {data};
+    \node[train, minimum height=4mm, minimum width=6mm, right=3mm of t1] (l2) {};
+    \node[right=1mm of l2, font=\scriptsize] (t2) {pretrained on pretraining datasets};
+    \node[loss, minimum height=4mm, minimum width=6mm, right=3mm of t2] (l3) {};
+    \node[right=1mm of l3, font=\scriptsize] (t3) {loss};
+  \end{tikzpicture}%
+}
+\caption{Pretraining. (a) The image encoder learns to recognize which of 10 rotations was applied to a CT and mask patch. Only $f_\theta$ is kept after pretraining. (b) The gene decoder and RNA encoder are trained on TCGA to reconstruct masked genes from $K=8$ latent tokens. Both are then frozen in the transformer model.}
+\label{fig:pretraining}
+\end{figure}
+
+\subsection{Low-rank residual model with FMCIB}\label{s:residual}
+
+The third model (Fig.~3 of the main article) builds on the baseline and tests whether features computed from the CT image improve it. It uses the baseline's prediction $\hat{y}_{\text{base}}$ as a fixed offset and learns a correction on the same 20 axes,
+\begin{equation}
+\hat{y} = \hat{y}_{\text{base}} + W^\top \big(\sigma \odot f_\theta(x_{\text{img}})\big),
+\end{equation}
+where $f_\theta$ is a small network that outputs $k = 20$ scores, $\sigma \in \mathbb{R}^{k}$ is the training-set standard deviation of the residual scores $W(y - \hat{y}_{\text{base}})$ on each axis, and $x_{\text{img}}$ are the computed imaging inputs.
+
+\paragraph{Offset.} For test patients the offset is the baseline fitted on all training patients, so the offset alone reproduces the baseline exactly. For training patients it is cross-fitted with 5 inner folds, so each training patient's offset comes from a model that did not see them.
+
+\paragraph{Inputs.} The network sees only features computed from the CT image: the six PyRadiomics groups (first order, shape, GLCM, GLRLM, GLSZM, NGTDM) and the 16 FMCIB components, 7 tokens in total. The demographics and the semantic CT groups are used only by the offset, so the network can only add what they do not already explain.
+
+\paragraph{Network.} Each group is projected to $d_{\text{model}} = 64$ by Linear $\rightarrow$ LayerNorm. One transformer encoder layer (4 heads, feed-forward width 128) mixes the tokens, which are then averaged, normalized and mapped by a linear layer to the 20 scores. The output layer is initialized at zero, so training starts exactly at the baseline's prediction, as in the zero-initialized residual branch of ReZero \cite{Bachlechner2021rezero}. The model has 44k trainable parameters.
+
+\paragraph{Shuffled-imaging control.} To check that any gain comes from the imaging itself, each configuration was also trained with the network's imaging inputs shuffled between patients, while the offset's inputs and the expression data were kept aligned.
+
+\paragraph{Design choices.} We reached this configuration through a sequence of ablation steps, each run alongside its shuffled-CT control (Table~\ref{tab:abl_ladder}, Fig.~\ref{fig:abl_ladder}). All steps use the same offset, and their network sees the PyRadiomics groups and the CT. The steps were: replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. With the large transformer (steps s0--s2), the 95\% CIs of the gain spanned about $-0.07$ to $+0.04$, and the shuffled controls fell 0.04--0.08 below the baseline. The small model (s3) narrowed the CI to about $\pm 0.02$, with no gain ($-0.000$). With FMCIB features (s4), the gain is the largest of all steps ($+0.012$, 95\% CI $-0.004$ to $+0.029$), but its CI still contains zero. No configuration improves significantly on the baseline. Every configuration is, however, above its own shuffled control (by 0.02--0.07), so the network does draw some information from the CT. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval (Table~\ref{tab:abl_mixer}), so the attention layer is not essential to this model.
+
+\paragraph{Choice of the offset.} We also compared offsets (Table~\ref{tab:abl_offset}). With only the demographics in the offset and the semantic CT groups given to the network, the network gained $+0.049$ (95\% CI $+0.025$ to $+0.074$), but the total model ($r = 0.128$) stayed well below the linear baseline on demographics and semantic CT ($r = 0.170$). Once the semantic groups were moved to the offset, the remaining gain of the network dropped to $+0.008$ with TCGA axes and $+0.012$ with the training patients' axes. The semantic features therefore carry most of the signal, and the linear baseline uses them better than the network does.
+
+\subsection{Loss function}\label{s:loss}
+
+The neural models are trained with a weighted sum of the mean squared error (MSE), a Pearson correlation loss per gene (PCG) and a Pearson correlation loss per sample (PCS):
+\begin{equation}
+\mathcal{L} = w_1\mathcal{L}_{\text{MSE}} + w_2\mathcal{L}_{\text{PCS}} + w_3\mathcal{L}_{\text{PCG}}, \qquad (w_1, w_2, w_3) = (0.4, 0.1, 0.5).
+\end{equation}
+The main target is PCG, so that genes are well predicted across patients. MSE keeps the outputs close to the measured expression values, and PCS encourages the model to learn each patient's expression profile. For $a, b \in \mathbb{R}^{m \times n}$,
+\begin{equation}
+\mathcal{L}_{\text{Pearson}}(a, b) = 1 - \frac{1}{n}\sum_{j=1}^{n} \frac{\sum_{i=1}^{m}{(a_{ij} - \bar{a}_{\cdot j})(b_{ij} - \bar{b}_{\cdot j})}}{\sqrt{\sum_{i=1}^{m}{(a_{ij} - \bar{a}_{\cdot j})^2}} \sqrt{\sum_{i=1}^{m}{(b_{ij} - \bar{b}_{\cdot j})^2}} + \epsilon},
+\end{equation}
+and, for $y, \hat{y} \in \mathbb{R}^{N_{\text{samples}} \times N_{\text{genes}}}$,
+\begin{equation}
+\mathcal{L}_{\text{PCG}} = \mathcal{L}_{\text{Pearson}}(y, \hat{y}), \qquad \mathcal{L}_{\text{PCS}} = \mathcal{L}_{\text{Pearson}}(y^\top, \hat{y}^\top),
+\end{equation}
+with $\epsilon = 10^{-8}$ to avoid division by zero. The transformer uses this loss in its second training stage, after a first stage with the alignment loss only. For the residual model, the loss is computed on the total prediction.
+
+\subsection{Training}\label{s:training}
+
+All models are evaluated with 5-fold patient-level cross-validation on the same folds, and all preprocessing (gene filtering, selection of highly variable genes, scaling, FMCIB PCA, gene axes) is fitted only on the training patients of each fold. Each fold has about 94 training and 23 test patients. Because the training set of each fold is small, no validation split is used: there is no early stopping and no hyperparameter selection on the test folds. Every network is trained for a fixed number of epochs and the final weights are evaluated. The hyperparameters of the neural models are listed in Table~\ref{tab:training_specs}.
+
+\paragraph{Two-stage training of the transformer.} The transformer is trained in two stages, each with its own optimizer and schedule. In stage 1 (300 epochs), the gene queries and the pretrained decoder are frozen, and the tokenizer, the encoder layer and the latent bridge are trained with the alignment loss alone. This stage teaches the CT side to produce latents that the pretrained decoder can read, without the noisy expression loss of about 94 patients. In stage 2 (150 epochs), everything is frozen except the gene queries, which are trained with the expression loss. Weight decay is turned off in stage 2, because it would pull the TCGA-initialized gene queries toward zero.
+
+\begin{table}[H]
+\centering
+\caption{Training hyperparameters of the neural models.}
+\label{tab:training_specs}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Hyperparameter} & \textbf{Transformer decoder} & \textbf{Low-rank FMCIB} \\
+\midrule
+Seed      & 42    &  42   \\
+Optimizer & AdamW & AdamW \\
+Warmup    & first 10\% of steps & first 10\% of steps\\
+Learning rate & $5\times10^{-5}$ (both stages) & $5\times10^{-5}$ \\
+Weight decay & $1\times10^{-4}$ (stage 1), 0 (stage 2) & $1\times10^{-2}$ \\
+Schedule & 10\% warm-up, cosine (per stage) & 10\% warm-up, cosine \\
+Epochs & 300 (stage 1) + 150 (stage 2) & 150 \\
+Batch size & 16 (last incomplete batch dropped) & 32 (all patients used) \\
+Dropout & 0.15 & 0.15 \\
+Gradient clipping (max norm) & 1.0 & 1.0 \\
+Loss & alignment only (stage 1); MSE / PCS / PCG 0.4 / 0.1 / 0.5 (stage 2) & MSE / PCS / PCG 0.4 / 0.1 / 0.5 \\
+Trained parameters & tokenizer, encoder, latent bridge (stage 1); gene queries (stage 2) & all 44k \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Evaluation}\label{s:evaluation}
+
+\paragraph{Pooled out-of-fold predictions.} After the 5 folds are trained, each patient has one prediction from the fold model that never saw them. These predictions are stacked into one $117 \times G$ matrix, centered within each fold, and every metric is computed once over all 117 patients. Only the genes selected in all five folds are evaluated (1,765 of the 2,000 highly variable genes per fold). The fold-mean correlation is also reported.
+
+\paragraph{Permutation test.} To obtain the null distribution of the per-gene correlation $r_g$, the patients are shuffled within each fold, i.e.\ the targets of a test fold are permuted among the patients of that fold, and the pooled $r_g$ is recomputed. Shuffling within folds keeps the fold structure and the within-fold centering of the observed data. The same permutation is applied to all genes, so the correlations between genes are preserved. The models are not retrained, so the null hypothesis keeps the model fixed and breaks the link between its inputs and the expression, without assuming any distribution for the correlation. We use $M = 400{,}000$ permutations, so that the smallest possible p-value, $p_g = (1 + b_g)/(1 + M)$ \cite{Phipson2010permutation}, is well below the first Holm--\v{S}id\'{a}k threshold \cite{Holm1979, Sidak1967}. To save computation, a gene stops being permuted once 20 permuted correlations have reached its observed value \cite{Besag1991sequential}. Its p-value is then $20/m$ after $m$ permutations, which is far from any significance threshold. The Holm--\v{S}id\'{a}k correction is computed with statsmodels \cite{seabold2010statsmodels}.
+
+\paragraph{Paired patient bootstrap.} Confidence intervals for differences between models, and for the gain over the baseline offset, are estimated with a paired patient bootstrap \cite{Efron1979bootstrap}. Within each fold, as many patients as the fold has are drawn with replacement. The resampled predictions are centered within folds again, the mean per-gene $r$ is recomputed for both models on the same resampled patients, and their difference is taken. This is repeated 2,000 times, and the 2.5th and 97.5th percentiles of the differences give the 95\% confidence interval. Because both models are evaluated on the same resampled patients, the interval accounts for patients that are easy or hard for both models. The genes are not resampled, so the interval reflects the uncertainty from the choice of patients only.
+
+%======================================================================
+\section{Feature groups}\label{s:feature_groups}
+
+Table~\ref{tab:feature_groups} lists the demographic and semantic CT features of GSE103584 \cite{Bakr2018-wf} and their grouping into tokens. Categorical variables are one-hot encoded. The first group is referred to as demographics, and the other four as semantic CT features. The PyRadiomics features \cite{Van_Griethuysen2017-gv} form six further groups (first order, shape, GLCM, GLRLM, GLSZM, NGTDM), and the 16 FMCIB components \cite{Pai2024fmcib} one more.
+
+\begin{table}[!htbp]
+\centering
+\caption{Feature groups built from the GSE103584 demographic and semantic CT annotations. $n$ is the number of features in the group. The tissue-derived clinical variables are not used (see text).}
+\label{tab:feature_groups}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}c>{\raggedright\arraybackslash}X@{}}
+\toprule
+Group & $n$ & Features \\
+\midrule
+Demographics & 5 & Age; sex (male); smoking status (never, former, current) \\
+\midrule
+Nodule Location & 17 & Axial location (peripheral); lung at the nodule periphery (emphysema, fibrosis, normal, scarring); lobe (RUL, RML, RLL, LUL, LLL, lingula); tumor location (RUL, RML, RLL, LUL, LLL, lingula) \\
+Nodule Morphology & 16 & Nodule attenuation (ordinal); primary margin (smooth, irregular, lobulated, spiculated, poorly defined); secondary margin (same five categories); shape (round, oval, complex, polygonal); calcification \\
+Associated Findings & 13 & Centrilobular/diffuse RB-type nodules; satellite nodules; contralateral nodules; pleural, vessel and bronchus attachment; pleural retraction; entering airway; bronchovascular bundle thickening; vascular convergence; septal thickening; centrilobular nodules; air bronchogram \\
+Internal Emphysema & 6 & Emphysema; fibrosis; emphysema severity; internal necrosis; internal cavitation; internal reticulation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================
+\section{Ablations of the low-rank baseline}\label{s:abl_baseline}
+
+All ablation results (Sections~\ref{s:abl_baseline} and~\ref{s:abl_residual}) are on the 1,765 shared genes, $n = 117$, pooled out-of-fold, with the same folds as the main results. No model uses the tissue-derived clinical variables. ``Sig.'' is the number of significant genes (Holm--\v{S}id\'{a}k, 400,000 permutations). Counts can differ by a few genes between reruns of an identical model because of Monte Carlo noise in the permutation p-values.
+
+\begin{table}[H]
+\centering
+\caption{Low-rank baseline on demographics and semantic CT: number of gene axes $k$. Axes estimated on the fold's GSE training patients (the baseline) or on TCGA. $\Delta$ is the change in mean per-gene $r$ against the baseline at $k = 20$.}
+\label{tab:abl_k}
+% runs (k=5,10,15,20,30,40,50): outputs/baseline_preop_demo_semantic_k{K}_* (sweep_configs/ablation_preop/run_all.log); table from scripts.ablation_tables --preset preop
+\small
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{GSE-train axes} & \multicolumn{2}{c}{TCGA axes} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+$k$ & Mean $r$ & $\Delta$ vs $k{=}20$ & Sig. & Mean $r$ & Sig. \\
+\midrule
+5  & 0.169 & $-0.002$ & 162 & 0.165 & 170 \\
+10 & 0.172 & $+0.002$ & 168 & 0.163 & 159 \\
+15 & 0.171 & $+0.000$ & 181 & 0.160 & 156 \\
+\textbf{20} & \textbf{0.170} & -- & \textbf{178} & 0.160 & 149 \\
+30 & 0.169 & $-0.001$ & 163 & 0.161 & 156 \\
+40 & 0.168 & $-0.002$ & 162 & 0.160 & 156 \\
+50 & 0.168 & $-0.003$ & 165 & 0.161 & 156 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Linear baselines by input features ($k = 20$). Mean per-gene $r$, with significant genes in brackets. Ridge regresses all genes directly, the low-rank models regress the scores on 20 axes. Semantic CT are the four semantic groups of Table~\ref{tab:feature_groups}, PyRadiomics the six PyRadiomics groups (no FMCIB).}
+\label{tab:abl_inputs}
+% runs: PREOP_BASELINE_INPUTS in scripts/ablation_tables.py; table from scripts.ablation_tables --preset preop
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+Inputs & Ridge & Low-rank, TCGA axes & Low-rank, GSE-train axes \\
+\midrule
+Demographics & 0.019 (12) & 0.078 (16) & 0.076 (14) \\
+Semantic CT & 0.096 (124) & 0.166 (135) & 0.167 (157) \\
+PyRadiomics & 0.031 (37) & 0.089 (54) & 0.061 (16) \\
+Demographics + semantic CT & 0.107 (140) & 0.160 (149) & \textbf{0.170 (178)} \\
+Demographics + PyRadiomics & 0.034 (41) & 0.087 (53) & 0.062 (15) \\
+Semantic CT + PyRadiomics & 0.041 (51) & 0.096 (66) & 0.067 (19) \\
+Demographics + semantic CT + PyRadiomics & 0.042 (54) & 0.092 (63) & 0.076 (31) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================
+\section{Ablations of the low-rank residual model}\label{s:abl_residual}
+
+The design steps are described in Section~\ref{s:residual}.
+
+\begin{table}[H]
+\centering
+\caption{Design ablation of the residual model. Each step changes the previous one (s2 starts from s1a). Every step uses the baseline as offset ($r = 0.170$), and its network sees the six PyRadiomics groups and the CT ($64^3$ patch through the rotation-pretrained CNN in s0--s3, FMCIB in s4). The gain is the change in mean per-gene $r$ over the offset alone, with a 95\% paired patient bootstrap CI. Shuffled CT is the same configuration with the network's imaging inputs permuted between patients. $^\dagger$s3 also uses $d_\text{ff}$ 128, a linear token projection, weight decay $10^{-2}$ and batch size 32.}
+\label{tab:abl_ladder}
+% runs (real/shuffled): s0 run_1797089949/run_1797090818, s1a run_1797086469/run_1797087337, s1b run_1797088206/run_1797089078, s2 run_1797085922/run_1797086195, s3 run_1797085260/run_1797085607, s4 run_1797076356/run_1797076499; configs sweep_configs/ablation_preop
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}Xcccc@{}}
+\toprule
+Step & Change & Mean $r$ & Sig. & Gain, real CT & Gain, shuffled CT \\
+\midrule
+s0  & Transformer + gene decoder on the residual, alignment loss & 0.176 & 134 & $+0.005$ [$-0.030$, $+0.040$] & $-0.044$ [$-0.075$, $-0.012$] \\
+s1a & Alignment loss off & 0.162 & 122 & $-0.008$ [$-0.050$, $+0.034$] & $-0.079$ [$-0.115$, $-0.043$] \\
+s1b & + learned residual gate & 0.139 & 73 & $-0.031$ [$-0.069$, $+0.009$] & $-0.053$ [$-0.093$, $-0.014$] \\
+s2  & Gene decoder $\rightarrow$ low-rank head (from s1a) & 0.145 & 115 & $-0.025$ [$-0.069$, $+0.013$] & $-0.065$ [$-0.107$, $-0.022$] \\
+s3  & Smaller model, $d_\text{model}$ 256 $\rightarrow$ 64$^\dagger$ & 0.170 & 185 & $-0.000$ [$-0.018$, $+0.018$] & $-0.025$ [$-0.042$, $-0.007$] \\
+\textbf{s4} & $64^3$ CNN patch $\rightarrow$ FMCIB (final) & \textbf{0.182} & \textbf{202} & $\mathbf{+0.012}$ [$-0.004$, $+0.029$] & $-0.018$ [$-0.035$, $-0.002$] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/ablation_gain_preop.pdf}
+\caption{Gain over the baseline offset for each ablation step in Table~\ref{tab:abl_ladder}, with real and shuffled CT inputs (95\% CI).}
+\label{fig:abl_ladder}
+% figure: outputs/comparison_ablation_preop/ablation_gain.pdf (scripts.ablation_tables --preset preop), same runs as tab:abl_ladder
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Token mixer of the low-rank FMCIB model (s4), with everything else unchanged. The MLP takes the concatenated feature columns (93 PyRadiomics features and 16 FMCIB components), with a hidden width of 243 to match the size of the tokenizer and attention layer (42k parameters).}
+\label{tab:abl_mixer}
+% runs (real/shuffled): attention run_1797076356/run_1797076499, mean pooling run_1797084630/run_1797084790, MLP run_1797084949/run_1797085105
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Mixer & Mean $r$ & Sig. & Gain, real CT & Gain, shuffled CT & Improved \\
+\midrule
+Attention (final) & 0.182 & 202 & $+0.012$ [$-0.004$, $+0.029$] & $-0.018$ [$-0.035$, $-0.002$] & 59.5\% \\
+Mean pooling & 0.179 & 195 & $+0.009$ [$-0.004$, $+0.022$] & $-0.014$ [$-0.027$, $-0.003$] & 57.6\% \\
+MLP & 0.180 & 207 & $+0.010$ [$-0.011$, $+0.029$] & $-0.024$ [$-0.047$, $-0.001$] & 58.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Choice of the offset of the low-rank FMCIB model. The network sees every pre-operative input group that the offset does not use, plus the 16 FMCIB components. Each gain is over that row's own offset.}
+\label{tab:abl_offset}
+% runs (real/shuffled): run_1797071446/run_1797071599 (sweep_configs/preop/s4_preop*.yaml), run_1797075869/run_1797076012 (s4_preop_semoffset*.yaml), run_1797076356/run_1797076499 (s4_preop_semoffset_gse*.yaml)
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xccccc@{}}
+\toprule
+Offset inputs (axes) & Offset $r$ & Mean $r$ & Sig. & Gain, real CT & Gain, shuffled CT \\
+\midrule
+Demographics (TCGA) & 0.078 & 0.128 & 102 & $+0.049$ [$+0.025$, $+0.074$] & $-0.048$ [$-0.070$, $-0.029$] \\
+Demographics + semantic CT (TCGA) & 0.160 & 0.169 & 184 & $+0.008$ [$-0.007$, $+0.025$] & $-0.023$ [$-0.041$, $-0.007$] \\
+\textbf{Demographics + semantic CT (GSE-train, final)} & \textbf{0.170} & \textbf{0.182} & \textbf{202} & $+0.012$ [$-0.004$, $+0.029$] & $-0.018$ [$-0.035$, $-0.002$] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================
+\section{Genes predicted by all three models}\label{s:shared_genes}
+
+Figure~\ref{fig:shared_genes} shows the 73 genes that are significant in all three models, with each model's pooled out-of-fold correlation. The per-gene results of all 1,765 genes, including p-values, are given in Supplementary File~2.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{figures/shared_genes_heatmap_preop.pdf}
+\caption{Per-gene Pearson $r$ (pooled out-of-fold, $n = 117$) of the 73 genes that are significant (Holm--\v{S}id\'{a}k, $\alpha = 0.05$) in all three models: the low-rank baseline, the low-rank residual model with FMCIB and the transformer. Genes are sorted by their mean $r$ over the three models, top to bottom and then left to right.}
+\label{fig:shared_genes}
+% figure: outputs/plots/gene_correlation/comparison_preop_heatmap_page.pdf (scripts.plot_gene_correlation --heatmap-page 5.95,6.65), from outputs/comparison_preop/two_stage_vs_semantic_offset/per_gene.csv: baseline, lowrank_fmcib (run_1797076356), tv3_preop_2stage (run_1797079795)
+\end{figure}
+
+%======================================================================
+\section{Compute and software}\label{s:compute}
+
+All computations, including data preprocessing, model pretraining and model training, were run on a Lenovo Legion 5 15ITH6H laptop with a 12-core 11th Gen Intel Core i5-11400H CPU, 16 GB of memory and an NVIDIA GeForce RTX 3060 graphics card with 6 GB of memory, running Ubuntu 24.04.2 LTS with kernel 6.11.0-29-generic. The CUDA compiler build version was cuda\_12.0.r12.0/compiler.32267302\_0.
+
+Python 3.11.16 was used with uv 0.12.11 as the package and virtual environment manager. Networks are implemented in PyTorch \cite{Paszke2019pytorch}, linear models and PCA in scikit-learn \cite{Pedregosa2011sklearn}, and multiple-testing correction in statsmodels \cite{seabold2010statsmodels}. The code is available at \url{https://github.com/VaheHayrapetyan24/radiotransciptomics}. The complete list of Python packages follows.
+
+\paragraph{Python package versions.} {\raggedright absl-py==2.5.0, alembic==1.20.0, asttokens==3.0.2, astunparse==1.6.3, certifi==2026.7.22, charset-normalizer==3.5.2, cloudpickle==3.1.2, colorlog==6.12.0, comm==0.2.3, contourpy==1.3.3, cuda-bindings==13.3.1, cuda-pathfinder==1.8.1, cuda-toolkit==13.0.3.0, cycler==0.12.1, cython==3.3.0, debugpy==1.8.22, docopt==0.6.2, einops==0.8.2, executing==2.2.1, filelock==3.32.6, flatbuffers==25.12.19, fonttools==4.64.0, fsspec==2026.7.0, gast==0.7.0, google-pasta==0.2.0, grpcio==1.83.1, h5py==3.14.0, highdicom==0.28.1, idna==3.20, iniconfig==2.3.1, ipykernel==7.3.0, ipython==9.17.1, ipython-pygments-lexers==1.1.1, ipywidgets==8.1.9, jedi==0.20.0, jinja2==3.1.6, joblib==1.6.0, jupyter-client==8.10.0, jupyter-core==5.9.1, jupyterlab-widgets==3.0.17, keras==3.15.1, kiwisolver==1.5.1, libclang==18.1.1, mako==1.4.3, markdown==3.10.3, markdown-it-py==4.2.0, markupsafe==3.0.3, matplotlib==3.11.1, matplotlib-inline==0.2.2, mdurl==0.1.2, ml-dtypes==0.6.0, mpmath==1.3.0, namex==0.1.0, narwhals==2.26.0, nest-asyncio2==1.7.3, networkx==3.6.1, numpy==2.4.6, nvidia-cublas==13.1.1.3, nvidia-cublas-cu12==12.4.5.8, nvidia-cuda-cupti==13.0.85, nvidia-cuda-cupti-cu12==12.4.127, nvidia-cuda-nvrtc==13.0.88, nvidia-cuda-nvrtc-cu12==12.4.127, nvidia-cuda-runtime==13.0.96, nvidia-cuda-runtime-cu12==12.4.127, nvidia-cudnn-cu12==9.1.0.70, nvidia-cudnn-cu13==9.24.0.43, nvidia-cufft==12.0.0.61, nvidia-cufft-cu12==11.2.1.3, nvidia-cufile==1.15.1.6, nvidia-curand==10.4.0.35, nvidia-curand-cu12==10.3.5.147, nvidia-cusolver==12.0.4.66, nvidia-cusolver-cu12==11.6.1.9, nvidia-cusparse==12.6.3.3, nvidia-cusparse-cu12==12.3.1.170, nvidia-cusparselt-cu12==0.6.2, nvidia-cusparselt-cu13==0.8.1, nvidia-nccl-cu12==2.21.5, nvidia-nccl-cu13==2.30.7, nvidia-nvjitlink==13.3.33, nvidia-nvjitlink-cu12==12.4.127, nvidia-nvshmem-cu13==3.4.5, nvidia-nvtx==13.0.85, nvidia-nvtx-cu12==12.4.127, opt-einsum==3.4.0, optree==0.20.0, optuna==5.0.0, packaging==26.3, pandas==3.0.5, parso==0.8.7, patsy==1.0.3, pexpect==4.9.0, pillow==12.3.0, pip==26.2.1, platformdirs==4.12.0, pluggy==1.6.0, prompt-toolkit==3.0.53, protobuf==7.36.1, psutil==7.2.2, ptyprocess==0.7.0, pure-eval==0.2.4, pydicom==3.0.2, pygments==2.21.0, pyjpegls==1.5.1, pykwalify==1.8.0, pyparsing==3.3.2, pyradiomics==3.0.1, pytest==9.1.1, python-dateutil==2.9.0.post0, pywavelets==1.9.0, pyyaml==6.0.3, pyzmq==27.2.0, requests==2.34.2, rich==15.0.0, ruamel-yaml==0.19.1, scikit-learn==1.9.0, scipy==1.17.1, seaborn==0.13.2, setuptools==84.0.0, simpleitk==2.5.6, six==1.17.0, sqlalchemy==2.1.4, stack-data==0.6.3, statsmodels==0.14.6, sympy==1.13.1, tensorboard==2.21.0, tensorboard-data-server==0.7.2, tensorflow==2.21.0, termcolor==3.3.0, threadpoolctl==3.6.0, torch==2.6.0+cu124, torchaudio==2.6.0+cu124, torchvision==0.21.0+cu124, tornado==6.5.10, tqdm==4.70.0, traitlets==5.16.1, triton==3.2.0, typing-extensions==4.16.0, urllib3==2.8.0, wcwidth==0.9.1, werkzeug==3.1.8, wheel==0.48.0, widgetsnbextension==4.0.16, wrapt==2.5.0\par}
+
+\bibliographystyle{elsarticle-num}
+\bibliography{supplementary}
+
+\end{document}

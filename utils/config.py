@@ -109,8 +109,8 @@ def validate_config(cfg: dict):
     head = model_cfg.get("head", "decoder")
     if head not in ("decoder", "lowrank"):
         raise ValueError(f"model.head must be 'decoder' or 'lowrank', got '{head}'")
-    if cfg["tokenizer"].get("projection", "mlp") not in ("mlp", "linear"):
-        raise ValueError("tokenizer.projection must be 'mlp' or 'linear'")
+    if cfg["tokenizer"].get("projection", "mlp") not in ("mlp", "linear", "static"):
+        raise ValueError("tokenizer.projection must be 'mlp', 'linear' or 'static'")
 
     imaging_cfg = cfg.get("imaging", {}) or {}
     encoder = imaging_cfg.get("encoder", "cnn")

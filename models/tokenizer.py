@@ -86,10 +86,29 @@ class GroupProjection(nn.Module):
 
     kind = "mlp"    : Linear → GELU → Dropout → Linear → LayerNorm
     kind = "linear" : Linear → LayerNorm (far fewer parameters; for ~100 training patients)
+    kind = "static" : no parameters. The group's features are copied into their own slot of
+                      d_model (coordinates offset .. offset+n-1), followed by a constant 1 at
+                      offset+n. Groups get disjoint slots, so the shared K/V projections
+                      downstream can still weight every group separately; the constant keeps
+                      the size of the feature vector after a per-token LayerNorm.
     """
 
-    def __init__(self, in_features: int, d_model: int, dropout: float = 0.1, kind: str = "mlp"):
+    def __init__(self, in_features: int, d_model: int, dropout: float = 0.1, kind: str = "mlp",
+                 offset: int = 0):
         super().__init__()
+        self.kind = kind
+        if kind == "static":
+            if offset + in_features + 1 > d_model:
+                raise ValueError(f"Static projection: slot {offset}..{offset + in_features} "
+                                 f"does not fit in d_model = {d_model}")
+            weight = torch.zeros(d_model, in_features)
+            weight[offset + torch.arange(in_features), torch.arange(in_features)] = 1.0
+            bias = torch.zeros(d_model)
+            bias[offset + in_features] = 1.0
+            self.register_buffer("weight", weight)
+            self.register_buffer("bias", bias)
+            self.proj = None
+            return
         if kind == "mlp":
             self.proj = nn.Sequential(
                 nn.Linear(in_features, d_model),
@@ -101,13 +120,15 @@ class GroupProjection(nn.Module):
         elif kind == "linear":
             self.proj = nn.Sequential(nn.Linear(in_features, d_model), nn.LayerNorm(d_model))
         else:
-            raise ValueError(f"tokenizer.projection must be 'mlp' or 'linear', got '{kind}'")
+            raise ValueError(f"tokenizer.projection must be 'mlp', 'linear' or 'static', got '{kind}'")
         for layer in self.proj:
             if isinstance(layer, nn.Linear):
                 nn.init.xavier_uniform_(layer.weight)
                 nn.init.zeros_(layer.bias)
 
     def forward(self, group_features: torch.Tensor) -> torch.Tensor:
+        if self.kind == "static":
+            return nn.functional.linear(group_features, self.weight, self.bias)
         return self.proj(group_features)   # (B, in_features) → (B, d_model)
 
 
@@ -121,7 +142,7 @@ class RadiomicTokenizer(nn.Module):
     pos_encoding   : 'learned', 'sinusoidal' or 'none' (each group already has its own
                      projection, so position information is optional)
     dropout        : dropout of the projections and of the token sequence
-    projection     : 'mlp' or 'linear' (see GroupProjection)
+    projection     : 'mlp', 'linear' or 'static' (see GroupProjection)
     """
 
     def __init__(
@@ -138,9 +159,15 @@ class RadiomicTokenizer(nn.Module):
         self.group_indices, self.group_names = assign_feature_groups(feature_names, feature_groups)
         self.n_tokens = len(self.group_indices)
 
+        # static: each group's slot is its features + one constant coordinate
+        slot_widths = [len(indices) + 1 for indices in self.group_indices]
+        slot_offsets = [sum(slot_widths[:pos]) for pos in range(len(slot_widths))]
+        if projection == "static" and sum(slot_widths) > d_model:
+            raise ValueError(f"tokenizer.projection static needs d_model ≥ {sum(slot_widths)} "
+                             f"(features + one constant per group), got {d_model}")
         self.projections = nn.ModuleList([
-            GroupProjection(len(indices), d_model, dropout, kind=projection)
-            for indices in self.group_indices
+            GroupProjection(len(indices), d_model, dropout, kind=projection, offset=offset)
+            for indices, offset in zip(self.group_indices, slot_offsets)
         ])
 
         if pos_encoding not in ("learned", "sinusoidal", "none"):
