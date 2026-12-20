@@ -125,7 +125,7 @@ def draw_block(ax, block, names, labels, rows, vmin, vmax, annotate, fs_gene, fs
     ax.xaxis.tick_top()
     ax.set_xticks(range(len(names)), [labels[m] for m in names], rotation=rotation,
                   ha="center" if rotation == 90 else "left", fontsize=fs_model)
-    ax.set_yticks(range(len(block)), block["gene"], fontsize=fs_gene)
+    ax.set_yticks(range(len(block)), block["gene"], fontsize=fs_gene, fontstyle="italic")
     ax.tick_params(axis="both", length=0, pad=1.5)
     for spine in ax.spines.values():
         spine.set_visible(False)

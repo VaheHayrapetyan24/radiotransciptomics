@@ -30,7 +30,10 @@ import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
+
+from utils.evaluation.cross_validation import pooled_gene_r, within_fold_bootstrap
 
 OUT = Path("outputs")
 
@@ -112,14 +115,49 @@ def parse_log(path: Path) -> dict[str, str]:
     return runs
 
 
-def residual_gain(run: str) -> dict:
-    text = (OUT / run / "residual_gain.txt").read_text()
+def residual_gain(run: str, seed: int = 42, n_boot: int = 2000) -> dict:
+    """
+    Gain of offset + network over the offset alone, recomputed at full precision from the
+    saved predictions as in utils.residual.residual_gain (residual_gain.txt has only 4
+    decimals, and rounding those to 3 again gives wrong last digits). The offsets are saved
+    in scaled units; each fold's per-gene affine map back to expression scale is taken from
+    its targets. The result is checked against residual_gain.txt.
+    """
+    run_dir = OUT / run
+    pool = pd.read_csv(run_dir / "pooled" / "pooled_test_predictions.csv")
+    genes = [c[5:] for c in pool.columns if c.startswith("Pred ")]
+    fold_of = pool["fold"].to_numpy()
+    preds = pool[[f"Pred {g}" for g in genes]].to_numpy()
+    targets = pool[[f"Target {g}" for g in genes]].to_numpy()
+    offsets = np.zeros_like(preds)
+    for fold in np.unique(fold_of):
+        rows = np.flatnonzero(fold_of == fold)
+        scaled = pd.read_csv(run_dir / f"fold_{fold}" / "test_predictions.csv")
+        off = pd.read_csv(run_dir / f"fold_{fold}" / "offset_predictions.csv")
+        assert list(pool["sample_id"].iloc[rows]) == list(scaled["sample_id"]) == list(off["sample_id"])
+        t_scaled = scaled[[f"Target {g}" for g in genes]].to_numpy()
+        scale = targets[rows].std(0) / np.maximum(t_scaled.std(0), 1e-12)
+        # centring within folds removes the shift, so only the scale is needed
+        offsets[rows] = off[[f"Offset {g}" for g in genes]].to_numpy() * scale
+
+    r_full, r_offset = pooled_gene_r(preds, targets, fold_of), pooled_gene_r(offsets, targets, fold_of)
+    rng = np.random.default_rng(seed)
+    boot = np.array([pooled_gene_r(preds[i], targets[i], fold_of[i]).mean()
+                     - pooled_gene_r(offsets[i], targets[i], fold_of[i]).mean()
+                     for i in within_fold_bootstrap(fold_of, n_boot, rng)])
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    g = {"gain": float(r_full.mean() - r_offset.mean()), "lo": float(lo), "hi": float(hi),
+         "improved": float((r_full > r_offset).mean() * 100), "r": float(r_full.mean()),
+         "offset": float(r_offset.mean())}
+
+    text = (run_dir / "residual_gain.txt").read_text()
     m = re.search(r"gain\s*:\s*([+-][\d.]+) \(95% CI ([+-][\d.]+) to ([+-][\d.]+)", text)
-    imp = re.search(r"genes improved\s*:\s*([\d.]+)%", text)
-    full = re.search(r"offset \+ network\s*:\s*([\d.]+)", text)
-    alone = re.search(r"offset alone\s*:\s*([\d.]+)", text)
-    return {"gain": float(m[1]), "lo": float(m[2]), "hi": float(m[3]),
-            "improved": float(imp[1]), "r": float(full[1]), "offset": float(alone[1])}
+    saved = {"gain": float(m[1]), "lo": float(m[2]), "hi": float(m[3]),
+             "r": float(re.search(r"offset \+ network\s*:\s*([\d.]+)", text)[1]),
+             "offset": float(re.search(r"offset alone\s*:\s*([\d.]+)", text)[1])}
+    for key, value in saved.items():
+        assert abs(g[key] - value) <= 6e-5, f"{run}: {key} {g[key]:.6f} vs residual_gain.txt {value}"
+    return g
 
 
 def n_significant(run_dir: Path) -> int:
@@ -131,8 +169,10 @@ def baseline_row(folder: str, model: str) -> dict:
     df = pd.read_csv(OUT / folder / "comparison.csv").set_index("model")
     row = df.loc[model]
     assert int(row["n_genes"]) == 1765, f"{folder}/{model}: {row['n_genes']} genes"
-    return {"r": row["pooled_mean_gene_r"], "median": row["pooled_median_gene_r"],
-            "sig": int(row["n_significant"])}
+    # comparison.csv has 4 decimals; take the means from the per-gene file at full precision
+    r = pd.read_csv(OUT / folder / model / "pooled" / "pooled_per_gene.csv")["pearson_r"]
+    assert len(r) == 1765 and abs(r.mean() - row["pooled_mean_gene_r"]) <= 6e-5, f"{folder}/{model}"
+    return {"r": float(r.mean()), "median": float(r.median()), "sig": int(row["n_significant"])}
 
 
 def fmt_gain(g: dict) -> str:

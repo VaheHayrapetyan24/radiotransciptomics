@@ -11,7 +11,7 @@
 
   \node[data, text width=94mm] (tokens) at (0,-32) {12 tokens $\in\mathbb{R}^{256}$: 11 feature groups + 1 image token};
   \node[train, text width=70mm] (enc)    at (0,-44) {Transformer encoder layer\\ \scriptsize 2 heads, $d_{\text{model}}=256$, feed-forward 512, GELU};
-  \node[train, text width=70mm] (bridge) at (0,-57) {Latent bridge\\ \scriptsize $K=8$ learned queries cross-attend to the 12 tokens};
+  \node[train, text width=70mm] (bridge) at (0,-57) {Latent bridge\\ \scriptsize $K=8$ learned queries cross-attend to the 12 tokens, then a feed-forward block};
   \node[data, text width=40mm]  (lat)    at (0,-70) {Latents $\hat z\in\mathbb{R}^{8\times256}$};
   \node[frozen, text width=70mm] (dec)   at (0,-86) {Gene decoder layer, TCGA-pretrained\\ \scriptsize each gene query cross-attends to the latents};
   \node[frozen, text width=70mm] (head)  at (0,-99) {Output head, shared by all genes\\ \scriptsize Linear $\rightarrow$ GELU $\rightarrow$ Dropout $\rightarrow$ Linear};
@@ -23,7 +23,7 @@
   % alignment branch (right)
   \node[data, text width=28mm]  (ytrain) at (60,-44) {Measured expression\\ \scriptsize training patients only};
   \node[frozen, text width=28mm] (rnaenc) at (60,-57) {RNA encoder\\ \scriptsize TCGA-pretrained};
-  \node[loss, text width=28mm]  (align)  at (60,-70) {Stage 1 loss: alignment\\ \scriptsize $\lVert\hat z - z\rVert^2$};
+  \node[loss, text width=28mm]  (align)  at (60,-70) {Stage 1 loss: alignment\\ \scriptsize MSE$(\hat z, z)$};
   \node[loss, text width=28mm]  (lexp)   at (60,-112) {Stage 2 loss: expression\\ \scriptsize MSE + PCS + PCG};
 
   \draw[arr] (clin.south) -- (clin.south |- tok.north);
