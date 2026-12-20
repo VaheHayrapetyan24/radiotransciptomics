@@ -2,7 +2,7 @@
 \begin{tikzpicture}[x=1mm, y=1mm]
   % imaging inputs
   \node[data, text width=32mm] (rad)  at (-9,0)  {6 PyRadiomics groups};
-  \node[data, text width=32mm] (crop) at (52,0)  {CT crop\\ \scriptsize 50\,mm cube at 1\,mm,\\ centred on the tumor mask};
+  \node[data, text width=32mm] (crop) at (52,0)  {CT crop\\ \scriptsize 50\,mm cube at 1\,mm,\\ centered on the tumor mask};
   \node[frozen, text width=32mm] (fmcib) at (52,-16) {FMCIB encoder\\ \scriptsize 3D ResNet-50, 4{,}096-d};
   \node[train, text width=32mm] (pca)   at (52,-30) {Standardize + PCA\\ \scriptsize 16 components, fitted per fold};
 

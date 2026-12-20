@@ -34,8 +34,9 @@
             city={Yerevan},
             postcode={0019},
             country={Armenia}}
-\affiliation[forth]{organization={Computational Biomedicine Laboratory (CBML), Foundation for Research and Technology -- Hellas (FORTH)},
-            city={Heraklion},
+\affiliation[forth]{organization={Computational BioMedicine Laboratory (CBML), Institute of Computer Science, Foundation for Research and Technology -- Hellas (FORTH)},
+            addressline={N. Plastira 100, Vassilika Vouton},
+            city={Heraklion, Crete},
             postcode={70013},
             country={Greece}}
 
@@ -262,7 +263,8 @@ Low-rank FMCIB $-$ transformer decoder & $\mathbf{+0.057}$ & $+0.020$ to $+0.096
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{Figure_4.pdf}
-\caption{Per-gene Pearson $r$ of the three models (pooled out-of-fold, $n = 117$, 1,765 genes). Baseline is the low-rank baseline, Low-rank the low-rank FMCIB model and Transformer the transformer decoder. (a--c) Each point is one gene, with one model's $r$ on each axis. The genes above the diagonal are predicted better by the model on the $y$ axis. The color shows in which of the two models the gene is significant (Holm--\v{S}id\'{a}k, $\alpha = 0.05$). The text beside each panel gives the median per-gene difference ($y - x$), the share of genes above the diagonal and the correlation between the two models' per-gene $r$. (d) The 20 genes with the highest mean $r$ among the 73 genes significant in all three models, with each model's $r$ (darker is higher).}
+\caption{Per-gene Pearson $r$ of the three models (pooled out-of-fold, $n = 117$, 1,765 genes). Baseline is the low-rank baseline, Low-rank the low-rank FMCIB model and Transformer the transformer decoder. (a--c) Each point is one gene, with one model's $r$ on each axis. The genes above the diagonal are predicted better by the model on the $y$ axis. The color shows in which of the two models the gene is significant (Holm--\v{S}id\'{a}k, $\alpha = 0.05$). The text below each panel gives the median per-gene difference ($y - x$), the share of genes above the diagonal and the correlation between the two models' per-gene $r$. (d) The 20 genes with the highest mean $r$ among the 73 genes significant in all three models, with each model's $r$ (darker is higher).}
+% Figure_4.pdf: uv run python -m scripts.plot_gene_correlation --per-gene outputs/comparison_preop/two_stage_vs_semantic_offset/per_gene.csv --reference baseline=Baseline --model lowrank_fmcib=Low-rank --model tv3_preop_2stage=Transformer --pair lowrank_fmcib,tv3_preop_2stage --out outputs/plots/gene_correlation/comparison_preop --journal 5.95
 \label{fig:gene_scatter}
 \end{figure}
 
@@ -278,7 +280,7 @@ The transformer with a TCGA-pretrained gene decoder (6.8M parameters) is signifi
 
 \paragraph{Strengths.} The models use only information available before surgery, and every tissue-derived variable was excluded, so the results measure what a non-invasive model can achieve. All preprocessing, including gene selection, was fitted within the training folds, which avoids the optimistic bias of selecting genes on all patients \cite{Ambroise2002selection}, and no hyperparameters were tuned on the test folds. All models were compared on the same patients, folds and genes, with per-gene permutation tests, family-wise error control and paired bootstrap intervals. A shuffled-imaging control tested whether any gain came from the CT itself, and all data are public, so the analysis can be reproduced.
 
-\paragraph{Limitations.} The study uses a single cohort of 117 patients from one source, with no external validation. Several configurations were compared during model development, and even before correcting for these comparisons none of the imaging models improves significantly on the baseline. The semantic features that carry most of the signal are scored by radiologists, so they depend on the readers and may not transfer to other institutions. TCGA and GSE103584 were harmonized only by a detection floor and per-dataset standardization, which leaves more complex platform effects in place \cite{Leek2010batch}. Radiomic features also depend on acquisition settings \cite{Traverso2018repeatability}.
+\paragraph{Limitations.} The study uses a single cohort of 117 patients from one source, with no external validation. Several configurations were compared during model development, and even before correcting for these comparisons none of the imaging models improves significantly on the baseline. The semantic features that carry most of the signal are scored by radiologists, so they depend on the readers and may not transfer to other institutions. TCGA and GSE103584 were harmonized only by a detection floor and per-dataset standardization, which leaves more complex platform effects in place \cite{Leek2010batch}. Radiomic features also depend on acquisition settings \cite{Traverso2018repeatability}. Sex was used only as a recorded input, and no sex-stratified analysis was performed, so it remains untested whether the models predict expression equally well in female and male patients.
 
 \paragraph{Future work.} The most direct improvements are more data and stronger priors. Other public cohorts with paired CT and RNA-seq would allow external validation. Newer CT foundation models trained on far more scans may describe the tumor better than FMCIB, and the 50\,mm FMCIB crop should be widened for large tumors. Combining CT with biopsy histology where it exists could test whether the two modalities carry complementary expression information.
 

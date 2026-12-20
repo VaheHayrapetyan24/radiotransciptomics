@@ -26,7 +26,7 @@ heatmap of the --combined-top genes significant in every model, r printed in eac
 
 Writes <out>.png and <out>.pdf (default: outputs/plots/gene_correlation/<csv folder name>),
 plus <out>_heatmap.png/.pdf with --heatmap (<out>_heatmap_page.* with --heatmap-page,
-<out>_combined.* with --combined).
+<out>_combined.* with --combined, <out>_journal.* with --journal).
 """
 
 from __future__ import annotations
@@ -56,7 +56,8 @@ def parse_named(item: str) -> tuple[str, str]:
     return name, label or name
 
 
-def scatter_panel(ax, df, x, y, labels, colours, lim, fs=None, title=None, legend_outside=False):
+def scatter_panel(ax, df, x, y, labels, colours, lim, fs=None, title=None, legend_outside=False,
+                  legend_below=False):
     fs = fs or {"point": 7, "stats": 8, "legend": 7, "title": 10}
     rx, ry = df[f"{x}_r"], df[f"{y}_r"]
     sx, sy = df[f"{x}_significant"].astype(bool), df[f"{y}_significant"].astype(bool)
@@ -80,7 +81,10 @@ def scatter_panel(ax, df, x, y, labels, colours, lim, fs=None, title=None, legen
     stats = (f"median Δ$r$ {median_delta}\n"
              f"above diagonal {(delta > 0).mean():.0%}\n"
              f"$r$ between models {np.corrcoef(rx, ry)[0, 1]:.2f}")
-    if legend_outside:
+    if legend_below:      # stats under the x label, legend under the stats: nothing covers points
+        ax.text(-0.02, -0.26, stats, transform=ax.transAxes, va="top", ha="left",
+                fontsize=fs["stats"], color=INK, linespacing=1.25)
+    elif legend_outside:
         # beside the axes, above the legend: inside, it would hide the well-predicted genes
         # (top right of the diagonal) whenever they reach the top-left corner
         ax.text(1.02, 1.0, stats, transform=ax.transAxes, va="top", ha="left",
@@ -89,8 +93,13 @@ def scatter_panel(ax, df, x, y, labels, colours, lim, fs=None, title=None, legen
         ax.text(0.03, 0.97, stats, transform=ax.transAxes, va="top", fontsize=fs["stats"], color=INK,
                 bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.5}, zorder=5)
     # outside: to the right of the axes, bottom-aligned (compact figures where it would cover points)
-    where = {"loc": "lower left", "bbox_to_anchor": (1.02, 0)} if legend_outside else {"loc": "lower right"}
-    ax.legend(title="Holm-significant in", frameon=False, **where, alignment="left",
+    if legend_below:      # under the x label, left-aligned with the axes
+        where = {"loc": "upper left", "bbox_to_anchor": (-0.035, -0.5)}
+    elif legend_outside:
+        where = {"loc": "lower left", "bbox_to_anchor": (1.02, 0)}
+    else:
+        where = {"loc": "lower right"}
+    ax.legend(title="Holm\u2013\u0160id\u00e1k significant in", frameon=False, **where, alignment="left",
               fontsize=fs["legend"], title_fontsize=fs["legend"], handletextpad=0.2, markerscale=1.5,
               borderaxespad=0.2, labelspacing=0.25)
     ax.set_title(title or f"{labels[y]} vs {labels[x]}", loc="left", fontsize=fs["title"], color="#0b0b0b")
@@ -288,6 +297,85 @@ def combined_figure(df, panels, labels, colours, lim, out, page_w, page_h, top):
     print(f"→ {path}.png / .pdf / .csv  (2×2, {n} genes in d, {page_w}×{page_h} in)")
 
 
+def journal_figure(df, panels, labels, colours, lim, out, page_w, top):
+    """
+    Journal figure at print size, page_w inches wide: the three paired scatters (a-c) in one
+    row, each with its stats inside the empty top-left corner and its legend below, and under
+    them the `top` genes significant in every model as a transposed heatmap (d), one row per
+    model and one column per gene, with r printed in each cell.
+    """
+    if len(panels) != 3:
+        raise SystemExit(f"--journal needs exactly 3 scatter panels (got {len(panels)})")
+    names = list(labels)
+    sub, n_shared = shared_genes(df, names, top)
+    if len(sub) == 0:
+        raise SystemExit("No gene is significant in every model")
+
+    fs = {"point": 3, "stats": 6.5, "legend": 6.5, "title": 8}
+    # inches
+    cell_w = page_w / 3
+    left_pad, right_pad = 0.5, 0.06                         # y label + ticks | gap to next panel
+    side = cell_w - left_pad - right_pad
+    title_h, xlabel_h, legend_h = 0.28, 0.3, 1.12           # above axes | x label | stats + legend
+    label_w, hm_right = 0.62, 0.05                          # model names | right margin
+    n = len(sub)
+    cell = (page_w - label_w - hm_right) / n                # square-ish heatmap cells
+    row_h = min(cell, 0.2)
+    hm_title_h, hm_names_h = 0.26, 0.7                      # title | rotated gene names below
+    hm_h = row_h * len(names)
+    page_h = (title_h + side + xlabel_h + legend_h) + (hm_title_h + hm_h + hm_names_h)
+
+    with plt.rc_context({"font.size": 7, "axes.labelsize": 7, "xtick.labelsize": 6.5,
+                         "ytick.labelsize": 6.5, "axes.linewidth": 0.6,
+                         "xtick.major.width": 0.6, "ytick.major.width": 0.6,
+                         "xtick.major.size": 2.5, "ytick.major.size": 2.5}):
+        fig = plt.figure(figsize=(page_w, page_h))
+
+        def axes_at(left, top, w, h):                       # inches from the top-left corner
+            return fig.add_axes([left / page_w, 1 - (top + h) / page_h, w / page_w, h / page_h])
+
+        for i, (x, y) in enumerate(panels):
+            ax = axes_at(i * cell_w + left_pad, title_h, side, side)
+            scatter_panel(ax, df, x, y, labels, colours, lim, fs=fs, legend_below=True,
+                          title=f"$\\bf{{{'abc'[i]}}}$  {labels[y]} vs {labels[x]}")
+            ax.set_title(ax.get_title(loc="left"), loc="left", x=-0.3 / side,  # over the y label
+                         fontsize=fs["title"], color="#0b0b0b")
+            ticks = np.arange(-0.2, lim[1] + 1e-9, 0.2)     # no label at the lower limit: crowded
+            ax.set_xticks(ticks)
+            ax.set_yticks(ticks)
+
+        # d: one row per model, one column per gene
+        vals = sub[[f"{m}_r" for m in names]].to_numpy().T
+        vmin, vmax = np.floor(vals.min() * 20) / 20, np.ceil(vals.max() * 20) / 20
+        top_d = title_h + side + xlabel_h + legend_h + hm_title_h
+        ax = axes_at(label_w, top_d, cell * n, hm_h)
+        ax.imshow(vals, cmap=R_CMAP, vmin=vmin, vmax=vmax, aspect="auto", interpolation="nearest")
+        ax.set_xticks(np.arange(n + 1) - 0.5, minor=True)
+        ax.set_yticks(np.arange(len(names) + 1) - 0.5, minor=True)
+        ax.grid(which="minor", color="white", lw=0.8)
+        ax.tick_params(which="minor", length=0)
+        ax.tick_params(axis="both", length=0, pad=1.5)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        ax.set_yticks(range(len(names)), [labels[m] for m in names], fontsize=6.5)
+        ax.set_xticks(range(n), sub["gene"], rotation=90, fontsize=6.5, fontstyle="italic")
+        mid = (vmin + vmax) / 2
+        for j in range(len(names)):
+            for k in range(n):
+                v = vals[j, k]
+                ax.text(k, j, f"{v:.2f}", ha="center", va="center", fontsize=5.5,
+                        color="white" if v > mid else "#0b0b0b")
+        what = f"top {n} of {n_shared}" if n < n_shared else f"all {n}"
+        ax.set_title(f"$\\bf{{d}}$  Significant in all models ({what}), per-gene $r$", loc="left",
+                     fontsize=fs["title"], color="#0b0b0b", x=-label_w / (cell * n), pad=4)
+
+    path = out.with_name(out.name + "_journal")
+    for ext in ("png", "pdf"):
+        fig.savefig(path.with_suffix(f".{ext}"), dpi=300)  # no bbox crop: exact page size
+    sub.drop(columns="mean_r").to_csv(path.with_suffix(".csv"), index=False)
+    print(f"→ {path}.png / .pdf / .csv  ({n} genes in d, {page_w}×{page_h:.2f} in)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--per-gene", required=True, help="per_gene.csv from scripts.compare_models")
@@ -309,6 +397,9 @@ def main() -> None:
                         help="also write a 2×2 print-size figure (3 scatters + top-N heatmap), "
                              "e.g. 5.95,5.45 for the paper")
     parser.add_argument("--combined-top", type=int, default=20, help="genes in the 2×2 heatmap panel")
+    parser.add_argument("--journal", type=float, default=None, metavar="W",
+                        help="also write the journal layout W inches wide (3 scatters in a row, "
+                             "transposed top-N heatmap below; e.g. 5.95)")
     args = parser.parse_args()
 
     df = pd.read_csv(args.per_gene)
@@ -353,6 +444,8 @@ def main() -> None:
     if args.combined:
         page_w, page_h = (float(v) for v in args.combined.split(","))
         combined_figure(df, panels, labels, colours, lim, out, page_w, page_h, args.combined_top)
+    if args.journal:
+        journal_figure(df, panels, labels, colours, lim, out, args.journal, args.combined_top)
     if args.heatmap_page:
         page_w, page_h = (float(v) for v in args.heatmap_page.split(","))
         heatmap_page(df, labels, out, page_w, page_h, args.heatmap_top, args.annotate)

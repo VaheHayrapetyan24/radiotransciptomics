@@ -240,7 +240,7 @@ def main() -> None:
         names.append("offset")
 
     plot_gains(plot_rows, out / "ablation_gain.pdf",
-               "pre-op offset" if preop else "clinical baseline")
+               "baseline offset" if preop else "clinical baseline")
     for name in names:
         print(f"\n== {name}\n" + pd.read_csv(out / f"{name}.csv").to_string(index=False))
     print(f"\n→ {out}")

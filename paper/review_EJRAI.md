@@ -36,6 +36,8 @@ No citations were added to the main text (still exactly 40). Unsupported claims 
 
 ## Guide compliance (Research Paper)
 
+Applied 2026-12-20: FORTH address (ICS-FORTH, N. Plastira 100, Vassilika Vouton, Heraklion, Crete, 70013); Figure 4 redrawn (`--journal 5.95`: scatters in one row, stats and legend below each, transposed heatmap with readable values; legend says Holm–Šidák); Figure 1 legend enlarged; Figure 3 "centered"; Fig. S4 axis "baseline offset" in the journal-only copy `figures/ablation_gain_journal.pdf` (the shared `_preop` copy is untouched); sex-stratification sentence added to Limitations.
+
 | Rule | Status |
 |---|---|
 | ≤ 4,000 words incl. abstract & legends | ~3,770 (abstract + body + captions/tables, without declarations); ~4,050 with declarations. OK, but little room for the additions above. |
