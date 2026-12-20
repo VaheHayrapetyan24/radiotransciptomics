@@ -19,7 +19,10 @@ Item 1 was recounted from the tumor masks (`outputs/fmcib_crop_coverage/`): 49 o
 | 7 | Dataset citations | TCIA NSCLC Radiogenomics (doi 10.7937/K9/TCIA.2017.7hs46erv), GEO GSE103584 and UCSC Xena are used but not cited; Data availability says "sources cited above". Guide asks for data references tagged [dataset]. | Add at least the TCIA collection. Reference cap: currently 39/40 — adding TCIA + statsmodels = 41, so drop one weak one (katrib2016 or the farooq2024 preprint). |
 | 8 | j.214, j.274 | Residual correlation +0.045 (CI +0.001 to +0.089), occlusion drops (NGTDM/GLSZM/FMCIB), and "gain on axis 2" have no table/figure in either file (values are correct — see below). | Add a short supplementary table (cited last, e.g. S9) or cite the supplement section. |
 
-## Should fix
+## Should fix — applied 2026-12-20
+
+No citations were added to the main text (still exactly 40). Unsupported claims were rewritten instead: j.68 now cites Vaswani (already in the list), the single-cell foundation-model clause at j.108 was replaced, Taleb and Grinsztajn wording softened. MONAI, Xena and GENCODE are cited in Supplementary Section S6 (no reference limit there), and the main text points to S6 for them and statsmodels. All bib fixes applied and DOIs re-resolved; He 2022 MAE pages are 15979–15988 (IEEE pagination, matches the DOI), not 16000–16009. Jaegle removed from journal.bib (unused). MONAI 1.4.0 added to the S6 package list. Only remaining bibtex warning: Gidaris 2018 (ICLR, no page numbers). `scripts/ablation_tables.py` still double-rounds; the four table cells were corrected by hand, so regenerating the tables would reintroduce them unless the script reads full-precision values.
+
 
 - **Grinsztajn 2022 (j.276)** compares tree models with deep nets on ~10k-sample tabular data; not "simple/linear models on small cohorts". Soften the wording.
 - **Taleb 2020 (j.100)**: "good results across all segmentation experiments" overstates it (rotation was below RPL/CPC on BraTS) → "competitive results".
