@@ -1,7 +1,7 @@
-% (a) Gene decoder layer with final norm and output head  |  (b) Radiomic Tokenizer, vertical
+% (a) Radiomic Tokenizer, vertical (left)  |  (b) Gene decoder layer with final norm and output head (right)
 \begin{tikzpicture}
 
-  % ---------------- (a) Gene decoder ----------------
+  % ---------------- (b) Gene decoder ----------------
   \begin{scope}[node distance=5mm, every node/.append style={text width=52mm}]
     \node[train] (q) {Gene queries\\ \scriptsize one learned vector per gene, TCGA-initialized};
 
@@ -52,11 +52,11 @@
       \node[group, fit=(n1)(a3)(fl)(lat)] (layer) {};
     \end{scope}
     \node[grouplabel, anchor=north east, text width=, align=right] at ([xshift=-2mm, yshift=-2mm]layer.north east) {Gene decoder layer ($\times1$)};
-    \node[grouplabel, align=center, text width=60mm, above=3mm of q] (ta) {(a) Gene decoder};
+    \node[grouplabel, align=center, text width=60mm, above=3mm of q] (ta) {(b) Gene decoder};
   \end{scope}
 
-  % ---------------- (b) Radiomic Tokenizer ----------------
-  \begin{scope}[xshift=105mm, node distance=5mm, every node/.append style={text width=34mm}]
+  % ---------------- (a) Radiomic Tokenizer (drawn left of the decoder) ----------------
+  \begin{scope}[xshift=-100mm, node distance=5mm, every node/.append style={text width=34mm}]
     \node[data, anchor=north] (x) at (0, 0 |- q.north) {Group features $x_g\in\mathbb{R}^{d_g}$\\ \scriptsize e.g. Associated Findings, $d_g=13$};
     \node[train, below=7mm of x] (l1) {Linear\\ \scriptsize $d_g\rightarrow256$};
     \node[train, below=of l1] (g) {GELU};
@@ -82,6 +82,6 @@
       \node[group, fit=(l1)(ln)(mlpr)] (mlp) {};
     \end{scope}
     \node[grouplabel, anchor=north east, text width=, align=right] at ([xshift=-2mm, yshift=-2mm]mlp.north east) {MLP projection\\ one per group};
-    \node[grouplabel, align=center] at (x |- ta) {(b) Radiomic Tokenizer};
+    \node[grouplabel, align=center] at (x |- ta) {(a) Radiomic tokenizer};
   \end{scope}
 \end{tikzpicture}

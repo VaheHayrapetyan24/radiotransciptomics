@@ -45,9 +45,9 @@ All three models predict the standardized expression $Y \in \mathbb{R}^{n \times
 
 Tumor gene expression is strongly structured, so a few axes describe most of it. Within each fold, the expression of the training patients is standardized per gene, so each patient becomes a $G$-dimensional vector. The principal axes are found by principal component analysis (PCA) of these vectors, and the top $k = 20$ axes with the largest variance are kept. Each axis is a vector of $G$ weights, so the axes form $k$ orthonormal rows $W \in \mathbb{R}^{k \times G}$, each of which can be read as a metagene. Each patient's expression is summarized by its scores on these axes, $s = W y \in \mathbb{R}^{k}$. The axes are estimated again in each fold, from its training patients only.
 
-The axes can also be estimated on TCGA, which has 1,017 samples, about nine times more than the main dataset. For this, the TCGA expression of the fold's $G$ genes is standardized per gene and the same PCA is applied. With our inputs, the axes of the training patients performed better than the TCGA axes (mean per-gene $r$ 0.170 against 0.160, Table~\ref{tab:abl_k}), so they are used in the baseline. A possible reason is that the training patients' axes come from the same platform and cohort as the expression that is predicted, while TCGA was only partially harmonized with GSE103584.
+The axes can also be estimated on TCGA, which has 1,017 samples, about nine times more than the main dataset. For this, the TCGA expression of the fold's $G$ genes is standardized per gene and the same PCA is applied. With our inputs, the axes of the training patients performed better than the TCGA axes (mean per-gene $r$ 0.170 against 0.160, Section~\ref{s:abl_baseline}), so they are used in the baseline. A possible reason is that the training patients' axes come from the same platform and cohort as the expression that is predicted, while TCGA was only partially harmonized with GSE103584.
 
-The baseline (Fig.~1 of the main article) predicts the scores from the features $x \in \mathbb{R}^{p}$ (the 5 demographic and 52 semantic CT features of Table~\ref{tab:feature_groups}) with one ridge regression per axis,
+The baseline (Fig.~1 of the main article) predicts the scores from the features $x \in \mathbb{R}^{p}$ (the 5 demographic and 52 semantic CT features of Section~\ref{s:feature_groups}) with one ridge regression per axis,
 \begin{equation}
 \hat{s}_j = \beta_j^\top x + b_j, \qquad j = 1, \dots, k,
 \end{equation}
@@ -55,15 +55,15 @@ where each penalty is chosen by leave-one-out cross-validation on the training p
 \begin{equation}
 \hat{y} = W^\top \hat{s}.
 \end{equation}
-This is reduced-rank regression \cite{Izenman1975rrr} in which the gene axes are fixed upfront by PCA instead of being fitted jointly with the regression, the linear part of the metagene approach of Gevaert et al.~\cite{Gevaert2012nsclc} and Zhou et al.~\cite{Zhou2018map}. We repeated the baseline with $k \in \{5, 10, 15, 20, 30, 40, 50\}$ (Table~\ref{tab:abl_k}). The mean per-gene $r$ changed by at most 0.003, so $k = 20$ was kept.
+This is reduced-rank regression \cite{Izenman1975rrr} in which the gene axes are fixed upfront by PCA instead of being fitted jointly with the regression, the linear part of the metagene approach of Gevaert et al.~\cite{Gevaert2012nsclc} and Zhou et al.~\cite{Zhou2018map}. We repeated the baseline with $k \in \{5, 10, 15, 20, 30, 40, 50\}$ (Section~\ref{s:abl_baseline}). The mean per-gene $r$ changed by at most 0.003, so $k = 20$ was kept.
 
-We also fitted the same model with every combination of the three pre-operative input types (demographics, semantic CT and PyRadiomics), with axes from the training patients or from TCGA, and as a plain ridge regression onto all genes (Table~\ref{tab:abl_inputs}). Demographics and semantic CT with the training patients' axes performed best. Most of this comes from the semantic CT features, which alone reach a mean $r$ of 0.167, while demographics alone give 0.076. Adding the PyRadiomics features lowered the mean $r$ from 0.170 to 0.076, and they alone gave 0.061.
+We also fitted the same model with every combination of the three pre-operative input types (demographics, semantic CT and PyRadiomics), with axes from the training patients or from TCGA, and as a plain ridge regression onto all genes (Section~\ref{s:abl_baseline}). Demographics and semantic CT with the training patients' axes performed best. Most of this comes from the semantic CT features, which alone reach a mean $r$ of 0.167, while demographics alone give 0.076. Adding the PyRadiomics features lowered the mean $r$ from 0.170 to 0.076, and they alone gave 0.061.
 
 \subsection{Transformer with pretrained image encoder and gene decoder}\label{s:transformer}
 
-The transformer model (Fig.~2 of the main article) is based on the encoder-decoder attention architecture of Vaswani et al.~\cite{Vaswani2017AttentionIA}. Its specifications are in Table~\ref{tab:model_specs}. The CT image encoder is pretrained by 3D rotation prediction on public CT collections, and the gene decoder is pretrained as a masked-expression autoencoder on TCGA (Section~\ref{s:pretraining}).
+The transformer model (Fig.~2 of the main article) is based on the encoder-decoder attention architecture of Vaswani et al.~\cite{Vaswani2017AttentionIA}. Its specifications are in Table~\ref{tab:model_specs}, and its training settings in Table~\ref{tab:training_specs}. The CT image encoder is pretrained by 3D rotation prediction on public CT collections, and the gene decoder is pretrained as a masked-expression autoencoder on TCGA (Section~\ref{s:pretraining}).
 
-\paragraph{Tokenizer.} Each feature group (Table~\ref{tab:feature_groups} and the six PyRadiomics classes) is projected into a $d_{\text{model}} = 256$ dimensional token by its own radiomic tokenizer (Fig.~\ref{fig:tokenizer_decoder}a), which is similar to the feature tokenizers for tabular data \cite{Gorishniy2021ft}. The tokenizer also adds a learned positional embedding to each token. The transformer sees the demographics group, the four semantic CT groups and the six PyRadiomics groups, so with the image token there are 12 tokens.
+\paragraph{Tokenizer.} Each feature group (Section~\ref{s:feature_groups}: the demographic and semantic CT groups and the six PyRadiomics classes) is projected into a $d_{\text{model}} = 256$ dimensional token by its own radiomic tokenizer (Fig.~\ref{fig:tokenizer_decoder}a), which is similar to the feature tokenizers for tabular data \cite{Gorishniy2021ft}. The tokenizer also adds a learned positional embedding to each token. The transformer sees the demographics group, the four semantic CT groups and the six PyRadiomics groups, so with the image token there are 12 tokens.
 
 \paragraph{Image token.} The $64^3$ CT patch and tumor mask are combined as two input channels and encoded by a 3D ResNet-style image encoder \cite{He2016resnet, 3dresnet} (Fig.~\ref{fig:resnet}) into one $d_{\text{model}}$ vector, which is appended to the feature tokens. The encoder is pretrained by 3D rotation prediction (Section~\ref{s:pretraining}) and kept frozen.
 
@@ -161,9 +161,9 @@ where $f_\theta$ is a small network that outputs $k = 20$ scores, $\sigma \in \m
 
 \paragraph{Shuffled-imaging control.} To check that any gain comes from the imaging itself, each configuration was also trained with the network's imaging inputs shuffled between patients, while the offset's inputs and the expression data were kept aligned.
 
-\paragraph{Design choices.} We reached this configuration through a sequence of ablation steps, each run alongside its shuffled-CT control (Table~\ref{tab:abl_ladder}, Fig.~\ref{fig:abl_ladder}). All steps use the same offset, and their network sees the PyRadiomics groups and the CT. The steps were: replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. With the large transformer (steps s0--s2), the 95\% CIs of the gain spanned about $-0.07$ to $+0.04$, and the shuffled controls fell 0.04--0.08 below the baseline. The small model (s3) narrowed the CI to about $\pm 0.02$, with no gain ($-0.000$). With FMCIB features (s4), the gain is the largest of all steps ($+0.012$, 95\% CI $-0.004$ to $+0.029$), but its CI still contains zero. No configuration improves significantly on the baseline. Every configuration is, however, above its own shuffled control (by 0.02--0.07), so the network does draw some information from the CT. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval (Table~\ref{tab:abl_mixer}), so the attention layer is not essential to this model.
+\paragraph{Design choices.} We reached this configuration through a sequence of ablation steps, each run alongside its shuffled-CT control (Section~\ref{s:abl_residual}). All steps use the same offset, and their network sees the PyRadiomics groups and the CT. The steps were: replacing the gene decoder with the low-rank head, reducing the model size, and replacing the $64^3$ patch with FMCIB features. With the large transformer (steps s0--s2), the 95\% CIs of the gain spanned about $-0.07$ to $+0.04$, and the shuffled controls fell 0.04--0.08 below the baseline. The small model (s3) narrowed the CI to about $\pm 0.02$, with no gain ($-0.000$). With FMCIB features (s4), the gain is the largest of all steps ($+0.012$, 95\% CI $-0.004$ to $+0.029$), but its CI still contains zero. No configuration improves significantly on the baseline. Every configuration is, however, above its own shuffled control (by 0.02--0.07), so the network does draw some information from the CT. Replacing the attention layer with mean pooling or an MLP of the same size gave the same gain within its confidence interval (Section~\ref{s:abl_residual}), so the attention layer is not essential to this model.
 
-\paragraph{Choice of the offset.} We also compared offsets (Table~\ref{tab:abl_offset}). With only the demographics in the offset and the semantic CT groups given to the network, the network gained $+0.049$ (95\% CI $+0.025$ to $+0.074$), but the total model ($r = 0.128$) stayed well below the linear baseline on demographics and semantic CT ($r = 0.170$). Once the semantic groups were moved to the offset, the remaining gain of the network dropped to $+0.008$ with TCGA axes and $+0.012$ with the training patients' axes. The semantic features therefore carry most of the signal, and the linear baseline uses them better than the network does.
+\paragraph{Choice of the offset.} We also compared offsets (Section~\ref{s:abl_residual}). With only the demographics in the offset and the semantic CT groups given to the network, the network gained $+0.049$ (95\% CI $+0.025$ to $+0.074$), but the total model ($r = 0.128$) stayed well below the linear baseline on demographics and semantic CT ($r = 0.170$). Once the semantic groups were moved to the offset, the remaining gain of the network dropped to $+0.008$ with TCGA axes and $+0.012$ with the training patients' axes. The semantic features therefore carry most of the signal, and the linear baseline uses them better than the network does.
 
 \subsection{Loss function}\label{s:loss}
 
@@ -249,6 +249,8 @@ Internal Emphysema & 6 & Emphysema; fibrosis; emphysema severity; internal necro
 
 All ablation results (Sections~\ref{s:abl_baseline} and~\ref{s:abl_residual}) are on the 1,765 shared genes, $n = 117$, pooled out-of-fold, with the same folds as the main results. No model uses the tissue-derived clinical variables. ``Sig.'' is the number of significant genes (Holm--\v{S}id\'{a}k, 400,000 permutations). Counts can differ by a few genes between reruns of an identical model because of Monte Carlo noise in the permutation p-values.
 
+Table~\ref{tab:abl_k} varies the number of gene axes, and Table~\ref{tab:abl_inputs} the input features and the source of the axes.
+
 \begin{table}[H]
 \centering
 \caption{Low-rank baseline on demographics and semantic CT: number of gene axes $k$. Axes estimated on the fold's GSE training patients (the baseline) or on TCGA. $\Delta$ is the change in mean per-gene $r$ against the baseline at $k = 20$.}
@@ -296,7 +298,7 @@ Demographics + semantic CT + PyRadiomics & 0.042 (54) & 0.092 (63) & 0.076 (31) 
 %======================================================================
 \section{Ablations of the low-rank residual model}\label{s:abl_residual}
 
-The design steps are described in Section~\ref{s:residual}.
+The design steps are described in Section~\ref{s:residual}. Table~\ref{tab:abl_ladder} and Fig.~\ref{fig:abl_ladder} give the design ablation, Table~\ref{tab:abl_mixer} the token mixer and Table~\ref{tab:abl_offset} the choice of the offset.
 
 \begin{table}[H]
 \centering
@@ -356,6 +358,46 @@ Offset inputs (axes) & Offset $r$ & Mean $r$ & Sig. & Gain, real CT & Gain, shuf
 Demographics (TCGA) & 0.078 & 0.128 & 102 & $+0.049$ [$+0.025$, $+0.074$] & $-0.048$ [$-0.070$, $-0.029$] \\
 Demographics + semantic CT (TCGA) & 0.160 & 0.169 & 184 & $+0.008$ [$-0.007$, $+0.025$] & $-0.023$ [$-0.041$, $-0.007$] \\
 \textbf{Demographics + semantic CT (GSE-train, final)} & \textbf{0.170} & \textbf{0.182} & \textbf{202} & $+0.012$ [$-0.004$, $+0.029$] & $-0.018$ [$-0.035$, $-0.002$] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Where the gain of the final model comes from.} Table~\ref{tab:residual_analysis} analyses the final low-rank FMCIB model (s4). The network's output correlates weakly with what the baseline misses, $y - \hat{y}_{\text{base}}$, and the same correlation is negative for the shuffled-imaging control. Occluding one token group at a time (replacing its inputs by the training mean) or setting one axis score to zero shows how much of the gain each part carries. No token group and no axis carries a significant share. Axis numbers refer to the order of the PCA axes; the axes are estimated again in each fold, so the same number can describe a different gene pattern in different folds.
+
+\begin{table}[H]
+\centering
+\caption{Analysis of the final low-rank FMCIB model (s4). (a) Pearson correlation between the network's output and the residual of the baseline, $y - \hat{y}_{\text{base}}$, mean over genes, with the share of genes where it is positive. (b) Gain over the offset with one token group occluded, and the drop against the full gain ($+0.012$). A positive drop means the model is worse without that group, a negative drop that it is slightly better. (c) The same with one axis score set to zero; the two axes with the largest drop are shown, with their top-loading genes in fold 0 ($+$ and $-$: the genes with the largest positive and negative weights on the axis). Stability is the smallest $|\cos|$ between the axis in fold 0 and the same-numbered axis in each of the other four folds (1: identical; 0: unrelated; the sign of an axis is arbitrary). All intervals are 95\% paired patient bootstrap CIs (2,000 resamples).}
+\label{tab:residual_analysis}
+% sources: outputs/run_1797076356/residual_gain.txt, run_1797076499/residual_gain.txt (shuffled), run_1797076356/attribution/{token_gain,axis_gain,axis_top_genes}.csv (scripts.lowrank_attribution)
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+\multicolumn{4}{@{}l}{\textit{(a) Correlation of the network output with the baseline residual}} \\
+Imaging inputs & Mean $r$ & 95\% CI & Genes with $r > 0$ \\
+\midrule
+Real & $+0.045$ & $+0.001$ to $+0.089$ & 65.9\% \\
+Shuffled between patients & $-0.040$ & $-0.082$ to $+0.005$ & 35.5\% \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{(b) Token group occluded}} \\
+Token group & Gain without it & Drop & 95\% CI of drop \\
+\midrule
+PyRadiomics NGTDM & $+0.008$ & $+0.004$ & $-0.003$ to $+0.012$ \\
+PyRadiomics GLSZM & $+0.009$ & $+0.003$ & $-0.001$ to $+0.008$ \\
+FMCIB & $+0.011$ & $+0.001$ & $-0.005$ to $+0.008$ \\
+PyRadiomics GLCM & $+0.013$ & $-0.000$ & $-0.004$ to $+0.004$ \\
+PyRadiomics GLRLM & $+0.013$ & $-0.001$ & $-0.006$ to $+0.003$ \\
+PyRadiomics first order & $+0.014$ & $-0.002$ & $-0.008$ to $+0.004$ \\
+PyRadiomics shape & $+0.014$ & $-0.002$ & $-0.007$ to $+0.003$ \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{(c) Axis score set to zero}} \\
+Axis (stability) & Gain without it & Drop & 95\% CI of drop \\
+\midrule
+Axis 2 (0.24) & $+0.002$ & $+0.010$ & $-0.003$ to $+0.023$ \\
+\multicolumn{4}{@{}l@{}}{\footnotesize\quad $+$\ \ TUBA1C, SPINT2, S100A11, GSTP1, UBE2T, PRDX1, PCNA} \\
+\multicolumn{4}{@{}l@{}}{\footnotesize\quad $-$\ \ UTRN, PREX1, ETS1, FYN, DOCK2, PTK2B, INPP5D} \\
+Axis 3 (0.54) & $+0.009$ & $+0.003$ & $-0.006$ to $+0.012$ \\
+\multicolumn{4}{@{}l@{}}{\footnotesize\quad $+$\ \ TMPRSS2, ABO, SORBS2, GPRC5A, MUC1, GRHL2} \\
+\multicolumn{4}{@{}l@{}}{\footnotesize\quad $-$\ \ CCL21, MMP9, VCAM1, GZMA, CCL5, CD14} \\
 \bottomrule
 \end{tabularx}
 \end{table}
